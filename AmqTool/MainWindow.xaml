@@ -235,8 +235,22 @@
                         <vj:VolumeJobs x:Name="VolumeJobs" Visibility="Collapsed"></vj:VolumeJobs>
                         <!--REGULAR JOBS-->
                         <ListBox VirtualizingStackPanel.ScrollUnit ="Pixel" x:Name="JobsLV" ItemsSource="{Binding JobsOBS}" Style="{StaticResource ListBoxJobs}" ScrollViewer.VerticalScrollBarVisibility="Auto" ScrollViewer.HorizontalScrollBarVisibility="Disabled" ScrollViewer.CanContentScroll="True">
+                            <!--The job that's rendering right now gets a blue border (always there, just transparent, so nothing moves) and its 720/480/mp3 text turns blue-->
+                            <ListBox.ItemContainerStyle>
+                                <Style TargetType="{x:Type ListBoxItem}" BasedOn="{StaticResource {x:Type ListBoxItem}}">
+                                    <Setter Property="BorderBrush" Value="Transparent"/>
+                                    <Setter Property="BorderThickness" Value="2"/>
+                                    <Setter Property="Padding" Value="1,0,0,0"/>
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding __IsRendering}" Value="True">
+                                            <Setter Property="BorderBrush" Value="#00a6ff"/>
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </ListBox.ItemContainerStyle>
                             <ListBox.ItemTemplate>
                                 <DataTemplate>
+                                    <!--Don't wrap this StackPanel in anything: MyID() walks up to it to find the job of a clicked button-->
                                     <StackPanel>
                                         <StackPanel>
                                             <StackPanel Orientation="Vertical">
@@ -250,9 +264,42 @@
                                                     <TextBox LostFocus="TXT_LostFocus" GotFocus="TXT_GotFocus" HorizontalAlignment="Left" Text="{Binding OutFileSubDirectory, Mode=TwoWay}" ToolTip="Set output sub folder file name. (anything but 'outFileSubDirectory' is allowed)" Style="{StaticResource Tbx_OutFile}" Opacity="0.6" IsEnabled="{Binding __OutFileSubDirectory}"/>
                                                 </StackPanel>
                                                 <StackPanel Margin="0 4 0 0" Orientation="Horizontal">
-                                                    <TextBlock PreviewMouseDown="TextBlock_MouseDown_Preview7" IsEnabled="{Binding __Rendered720File}" ToolTip="Click me to preview 720p version if exists/is rendered (or just click the green eye icon)" Margin="3 0 0 0" HorizontalAlignment="Left" Foreground="{Binding AboveChkbx7}" Text="720" Style="{StaticResource JobNameButHand}"/>
-                                                    <TextBlock PreviewMouseDown="TextBlock_MouseDown_Preview4" IsEnabled="{Binding __Rendered480File}" ToolTip="Click me to preview 480p version if exists/is rendered" Margin="10 0 0 0" HorizontalAlignment="Left" Foreground="{Binding AboveChkbx4}" Text="480" Style="{StaticResource JobNameButHand}"/>
-                                                    <TextBlock PreviewMouseDown="TextBlock_MouseDown_Preview3" IsEnabled="{Binding __RenderedMP3File}" ToolTip="Click me to preview mp3 version if exists/is rendered" Margin="6 0 0 0" HorizontalAlignment="Left" Foreground="{Binding AboveChkbx3}" Text="mp3" Style="{StaticResource JobNameButHand}"/>
+                                                    <TextBlock PreviewMouseDown="TextBlock_MouseDown_Preview7" IsEnabled="{Binding __Rendered720File}" ToolTip="Click me to preview 720p version if exists/is rendered (or just click the green eye icon)" Margin="3 0 0 0" HorizontalAlignment="Left" Text="720">
+                                                        <TextBlock.Style>
+                                                            <Style TargetType="TextBlock" BasedOn="{StaticResource JobNameButHand}">
+                                                                <Setter Property="Foreground" Value="{Binding AboveChkbx7}"/>
+                                                                <Style.Triggers>
+                                                                    <DataTrigger Binding="{Binding RenderingNow}" Value="720">
+                                                                        <Setter Property="Foreground" Value="#00a6ff"/>
+                                                                    </DataTrigger>
+                                                                </Style.Triggers>
+                                                            </Style>
+                                                        </TextBlock.Style>
+                                                    </TextBlock>
+                                                    <TextBlock PreviewMouseDown="TextBlock_MouseDown_Preview4" IsEnabled="{Binding __Rendered480File}" ToolTip="Click me to preview 480p version if exists/is rendered" Margin="10 0 0 0" HorizontalAlignment="Left" Text="480">
+                                                        <TextBlock.Style>
+                                                            <Style TargetType="TextBlock" BasedOn="{StaticResource JobNameButHand}">
+                                                                <Setter Property="Foreground" Value="{Binding AboveChkbx4}"/>
+                                                                <Style.Triggers>
+                                                                    <DataTrigger Binding="{Binding RenderingNow}" Value="480">
+                                                                        <Setter Property="Foreground" Value="#00a6ff"/>
+                                                                    </DataTrigger>
+                                                                </Style.Triggers>
+                                                            </Style>
+                                                        </TextBlock.Style>
+                                                    </TextBlock>
+                                                    <TextBlock PreviewMouseDown="TextBlock_MouseDown_Preview3" IsEnabled="{Binding __RenderedMP3File}" ToolTip="Click me to preview mp3 version if exists/is rendered" Margin="6 0 0 0" HorizontalAlignment="Left" Text="mp3">
+                                                        <TextBlock.Style>
+                                                            <Style TargetType="TextBlock" BasedOn="{StaticResource JobNameButHand}">
+                                                                <Setter Property="Foreground" Value="{Binding AboveChkbx3}"/>
+                                                                <Style.Triggers>
+                                                                    <DataTrigger Binding="{Binding RenderingNow}" Value="mp3">
+                                                                        <Setter Property="Foreground" Value="#00a6ff"/>
+                                                                    </DataTrigger>
+                                                                </Style.Triggers>
+                                                            </Style>
+                                                        </TextBlock.Style>
+                                                    </TextBlock>
                                                     <TextBlock Margin="6 0 0 0" HorizontalAlignment="Left" Foreground="Gray" Opacity="0.5" Text="Crfs: " Style="{StaticResource JobName}"/>
                                                     <TextBox TextChanged="ValidateCRF" Margin="3 0 0 0" HorizontalAlignment="Left" Foreground="Gray" Text="{Binding Crf720}" Style="{StaticResource Tbx_Crf}" ToolTip="Crf for the output rendered in 720p (default is 20)" IsEnabled="{Binding __Crf720}"/>
                                                     <TextBox TextChanged="ValidateCRF" Margin="5 0 0 0" HorizontalAlignment="Left" Foreground="Gray" Text="{Binding Crf480}" Style="{StaticResource Tbx_Crf}" ToolTip="Crf for the output rendered in 480p (default is 24)" IsEnabled="{Binding __Crf480}"/>

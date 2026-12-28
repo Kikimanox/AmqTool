@@ -32,11 +32,19 @@ namespace AmqTool
     public class AboveChbxRenderStatus
     {
         public AboveChbxRenderStatus() { }
+        // Frozen brushes can be used from any thread: the jobs run in the background, the list draws them on the UI thread.
+        // IsFrozen is also how SetColorsToFailed tells a final status from a job that has not been rendered yet.
+        private static Brush Frozen(string hex)
+        {
+            var b = (SolidColorBrush)new BrushConverter().ConvertFrom(hex);
+            b.Freeze();
+            return b;
+        }
         public Brush _default { get; } = Brushes.Gray;
-        public Brush rendering { get; } = (SolidColorBrush)(new BrushConverter().ConvertFrom("#00a6ff"));
-        public Brush done { get; } = (SolidColorBrush)(new BrushConverter().ConvertFrom("#17e647"));
-        public Brush failed { get; } = (SolidColorBrush)(new BrushConverter().ConvertFrom("#ff1100"));
-        public Brush skipping { get; } = (SolidColorBrush)(new BrushConverter().ConvertFrom("#3B999999"));
+        public Brush rendering { get; } = Frozen("#00a6ff");
+        public Brush done { get; } = Frozen("#17e647");
+        public Brush failed { get; } = Frozen("#ff1100");
+        public Brush skipping { get; } = Frozen("#3B999999");
 
     }
 
@@ -94,6 +102,7 @@ namespace AmqTool
         private string bitrates = "[first | No 720p | No 480p ] kb/s";
         private string maxVolume_meanVolume1 = "(Max | Mean)";
         private string showTitleToolTip;
+        private string renderingNow = null;
         private Brush aboveChkbx3;
         private Brush aboveChkbx4;
         private Brush aboveChkbx7;
@@ -387,6 +396,10 @@ namespace AmqTool
         public string FinalOutFileName { get; set; } = ""; // when doing batch jobs this will keep changing
         public bool JobFinished { get; set; } = false;
         public bool JobFailed { get; set; } = false;
+
+        /// <summary>"720"/"480"/"mp3" while that part of this job is being rendered, otherwise null. Highlights the job in the list.</summary>
+        [JsonIgnore] public string RenderingNow { get => renderingNow; set { renderingNow = value; Changed(); Changed(nameof(__IsRendering)); } }
+        [JsonIgnore] public bool __IsRendering => RenderingNow != null;
 
         //// Bindings
         public int Id { get; set; }

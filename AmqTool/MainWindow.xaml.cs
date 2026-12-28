@@ -1342,6 +1342,7 @@ namespace AmqTool
                 #region inline methods
                 async Task doProcess(string quality, AmqJob j, string crf)
                 {
+                    j.RenderingNow = quality; // highlights the job in the list
                     await Task.Delay(200);
                     try
                     {
@@ -1438,6 +1439,7 @@ namespace AmqTool
                     }
                     finally
                     {
+                        j.RenderingNow = null;
                         ProgBar_Jobs_Val += progBarUp;
                         Dispatcher.Invoke(() =>
                         {
@@ -1499,7 +1501,6 @@ namespace AmqTool
                             await doProcess("720", j, j.Crf720);
                         else
                             j.AboveChkbx7 = new AboveChbxRenderStatus().skipping;
-                        j.AboveChkbx7.Freeze();
                         // todo stuff?
                         #endregion
 
@@ -1510,7 +1511,6 @@ namespace AmqTool
                             await doProcess("480", j, j.Crf480);
                         else
                             j.AboveChkbx4 = new AboveChbxRenderStatus().skipping;
-                        j.AboveChkbx4.Freeze();
                         #endregion
 
                         if (!isStillProcessing(j)) break;
@@ -1518,6 +1518,7 @@ namespace AmqTool
                         #region mp3
                         if (j.RenderMP3_ChkB)
                         {
+                            j.RenderingNow = "mp3";
                             try
                             {
                                 // TODO IN the check before check if the audio time is actually the same as the input
@@ -1555,6 +1556,7 @@ namespace AmqTool
                             }
                             finally
                             {
+                                j.RenderingNow = null;
                                 ProgBar_Jobs_Val += progBarUp;
                                 Dispatcher.Invoke(() =>
                                 {
@@ -1563,7 +1565,6 @@ namespace AmqTool
                             }
                         }
                         else { j.AboveChkbx3 = new AboveChbxRenderStatus().skipping; }
-                        j.AboveChkbx3.Freeze();
                         // todo stuff?
                         #endregion
 
