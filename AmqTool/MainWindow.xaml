@@ -26,6 +26,59 @@
     </Window.TaskbarItemInfo>
     <Window.Resources>
         <BooleanToVisibilityConverter x:Key="BoolToVis"/>
+
+        <!--Header of a category in the jobs list, DataContext: JobCategory-->
+        <Style x:Key="CategoryRow" TargetType="ListBoxItem">
+            <Setter Property="Focusable" Value="False"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="ListBoxItem">
+                        <Border x:Name="Bd" Background="#2d2d2d" BorderBrush="#484848" BorderThickness="1" CornerRadius="3" Margin="1 3 3 3" SnapsToDevicePixels="True">
+                            <DockPanel>
+                                <Button x:Name="Check" DockPanel.Dock="Left" Style="{StaticResource CategoryCheck}" Margin="6 0 0 0" Click="CategoryCheck_Click" ToolTip="Put new jobs into this category"/>
+                                <Button DockPanel.Dock="Right" Style="{StaticResource JobsBTN_Trash}" Margin="2 0 6 0" IsEnabled="{Binding CanDelete}" Click="CategoryDelete_Click" AutomationProperties.Name="Delete"
+                                        ToolTipService.ShowOnDisabled="True" ToolTip="Delete this category with its jobs. Rendered files stay on your disk. (Not possible while its jobs are rendering)"/>
+                                <Button x:Name="Header" Click="CategoryHeader_Click" Cursor="Hand" AutomationProperties.Name="{Binding Name}" ToolTip="{Binding Name}">
+                                    <Button.Template>
+                                        <ControlTemplate TargetType="Button">
+                                            <DockPanel Background="Transparent">
+                                                <Path x:Name="Arrow" DockPanel.Dock="Left" Width="9" Height="9" Margin="7 0 7 0" Stretch="Uniform" VerticalAlignment="Center" Fill="#bbb" RenderTransformOrigin="0.5,0.5"
+                                                      Data="M8.59,16.58L13.17,12L8.59,7.41L10,6L16,12L10,18L8.59,16.58Z"/>
+                                                <StackPanel Margin="0 4 0 5">
+                                                    <!--(up to 2 lines)-->
+                                                    <TextBlock Text="{Binding Name}" TextWrapping="Wrap" TextTrimming="CharacterEllipsis" MaxHeight="34" LineHeight="17" LineStackingStrategy="BlockLineHeight" FontFamily="Segoe UI" FontSize="13" FontWeight="SemiBold" Foreground="#fff"/>
+                                                    <TextBlock Text="{Binding Count}" TextWrapping="Wrap" FontFamily="Segoe UI" FontSize="11" Foreground="#aaa"/>
+                                                </StackPanel>
+                                            </DockPanel>
+                                            <ControlTemplate.Triggers>
+                                                <DataTrigger Binding="{Binding Expanded}" Value="True">
+                                                    <Setter TargetName="Arrow" Property="RenderTransform">
+                                                        <Setter.Value>
+                                                            <RotateTransform Angle="90"/>
+                                                        </Setter.Value>
+                                                    </Setter>
+                                                </DataTrigger>
+                                            </ControlTemplate.Triggers>
+                                        </ControlTemplate>
+                                    </Button.Template>
+                                </Button>
+                            </DockPanel>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger SourceName="Header" Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="#373737"/>
+                            </Trigger>
+                            <!--In the green of the Add job button, that's where its jobs go-->
+                            <DataTrigger Binding="{Binding IsChecked}" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="#2a3f2a"/>
+                                <Setter TargetName="Bd" Property="BorderBrush" Value="LightGreen"/>
+                                <Setter TargetName="Check" Property="ToolTip" Value="New jobs go into this category"/>
+                            </DataTrigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
     </Window.Resources>
     <Grid>
         <DockPanel>
@@ -190,8 +243,12 @@
                     <!--Get clips Top Right [JOBS]-->
                     <!--A Grid (not a StackPanel) so the job lists fill the row at any window size; this replaced the fixed MaxHeights of the old separate "dayt ver" build-->
                     <Grid Grid.Row="0" Grid.Column="1" x:Name="TR_JobsRelated_" Visibility="Visible">
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto"/>
+                            <RowDefinition/>
+                        </Grid.RowDefinitions>
                         <!--BUILDING BLOCKS-->
-                        <ListBox x:Name="BuildingLBX" Visibility="Visible" Style="{StaticResource ListBoxJobs}">
+                        <ListBox x:Name="BuildingLBX" Grid.Row="1" Visibility="Visible" Style="{StaticResource ListBoxJobs}">
                             <!--just here for style building-->
                             <StackPanel>
                                 <StackPanel Orientation="Vertical">
@@ -244,22 +301,29 @@
                         </ListBox>
 
                         <!--VOLUME JOBS-->
-                        <vj:VolumeJobs x:Name="VolumeJobs" Visibility="Collapsed"></vj:VolumeJobs>
+                        <vj:VolumeJobs x:Name="VolumeJobs" Grid.Row="1" Visibility="Collapsed"></vj:VolumeJobs>
                         <!--REGULAR JOBS-->
-                        <ListBox VirtualizingStackPanel.ScrollUnit ="Pixel" x:Name="JobsLV" ItemsSource="{Binding JobsOBS}" Style="{StaticResource ListBoxJobs}" ScrollViewer.VerticalScrollBarVisibility="Auto" ScrollViewer.HorizontalScrollBarVisibility="Disabled" ScrollViewer.CanContentScroll="True">
+                        <Button x:Name="NEW_CATEGORY" Grid.Row="0" Style="{StaticResource NewCategoryBtn}" Content="New category" Margin="4 6 0 3" Click="NewCategory_Click" Visibility="{Binding Visibility, ElementName=JobsLV}"
+                                ToolTip="Makes a new category in the jobs list, for example one for every show. New jobs go into the one with the green check mark. Right click a job to move it to another category, right click a category to rename it."/>
+                        <!--The rows are the headers of the categories (JobCategory) and the jobs, see "Categories of the jobs list" in the code-->
+                        <ListBox Grid.Row="1" VirtualizingStackPanel.ScrollUnit ="Pixel" x:Name="JobsLV" ContextMenuOpening="JobsLV_ContextMenuOpening" Style="{StaticResource ListBoxJobs}" ScrollViewer.VerticalScrollBarVisibility="Auto" ScrollViewer.HorizontalScrollBarVisibility="Disabled" ScrollViewer.CanContentScroll="True">
                             <!--The job that's rendering right now gets a border in the colour of its tab (always there, just transparent, so nothing moves), and so does its 720/480/mp3 text-->
-                            <ListBox.ItemContainerStyle>
-                                <Style TargetType="{x:Type ListBoxItem}" BasedOn="{StaticResource {x:Type ListBoxItem}}">
-                                    <Setter Property="BorderBrush" Value="Transparent"/>
-                                    <Setter Property="BorderThickness" Value="2"/>
-                                    <Setter Property="Padding" Value="1,0,0,0"/>
-                                    <Style.Triggers>
-                                        <DataTrigger Binding="{Binding __IsRendering}" Value="True">
-                                            <Setter Property="BorderBrush" Value="{Binding RenderingBrush}"/>
-                                        </DataTrigger>
-                                    </Style.Triggers>
-                                </Style>
-                            </ListBox.ItemContainerStyle>
+                            <ListBox.ItemContainerStyleSelector>
+                                <local:JobRowStyles Category="{StaticResource CategoryRow}">
+                                    <local:JobRowStyles.Job>
+                                        <Style TargetType="{x:Type ListBoxItem}" BasedOn="{StaticResource {x:Type ListBoxItem}}">
+                                            <Setter Property="BorderBrush" Value="Transparent"/>
+                                            <Setter Property="BorderThickness" Value="2"/>
+                                            <Setter Property="Padding" Value="1,0,0,0"/>
+                                            <Style.Triggers>
+                                                <DataTrigger Binding="{Binding __IsRendering}" Value="True">
+                                                    <Setter Property="BorderBrush" Value="{Binding RenderingBrush}"/>
+                                                </DataTrigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </local:JobRowStyles.Job>
+                                </local:JobRowStyles>
+                            </ListBox.ItemContainerStyleSelector>
                             <ListBox.ItemTemplate>
                                 <DataTemplate>
                                     <!--Don't wrap this StackPanel in anything: MyID() walks up to it to find the job of a clicked button-->
@@ -388,7 +452,7 @@
                             <TextBox LostFocus="TXT_LostFocus" GotFocus="TXT_GotFocus" TextChanged="TXT_Chg" Name="GET_CLIPS_END" Style="{StaticResource Tbx_Edi2}" MinWidth="95px" Text="{Binding EndTime, Mode=TwoWay}" Visibility="Collapsed"/>
                             <Button Click="MPV_Btn_Click" x:Name="MPV_Reset_GC" Style="{StaticResource ModeButton_NoShadow}" Visibility="Collapsed" Background="LightGray" Width="100px" Margin="10 0 0 0" VerticalAlignment="Center" Height="26px" Content="Reset Times"></Button>
                             <TextBox LostFocus="TXT_LostFocus" GotFocus="TXT_GotFocus" TextChanged="TXT_Chg" Name="GET_CLIPS_OUT_TBX" Style="{StaticResource Tbx_Edi3}" MinWidth="120px" Margin="20 0 0 0" Text="{Binding GetClipsOutFileTbx, Mode=TwoWay}"/>
-                            <Button x:Name="MPV_ADD_JOB_GET_CLIPS" Style="{StaticResource ModeButton_NoShadow_AddJob}" Width="80px" Margin="10 0 0 0" VerticalAlignment="Center" Height="26px" Content="Add job" Click="MPV_ADD_JOB_GET_CLIPS_Click"></Button>
+                            <Button x:Name="MPV_ADD_JOB_GET_CLIPS" Style="{StaticResource ModeButton_NoShadow_AddJob}" Width="80px" Margin="10 0 0 0" VerticalAlignment="Center" Height="26px" Content="Add job" Click="MPV_ADD_JOB_GET_CLIPS_Click" ToolTip="Adds it to the category with the green check mark"></Button>
                             <TextBlock Name="Process_FileNameHint" Margin="5 0 0 0" FontSize="10px" HorizontalAlignment="Left" Visibility="Visible" VerticalAlignment="Center" MaxWidth="500px" Foreground="#999" Opacity="0.5" Text="Hint: Same file name as the .flac you rendered in Vegas! (Hover for details)" Style="{StaticResource Bitrates}" ToolTip="In the context menu 'Edit > From vegas flac path' you set the path from where the .flac audio will be taken from. That audio is the audio that you rendered in Vegas. Inside Vegas you will also see the duration of the region that you have rendered out. So set that in the second text box. The program will then take that file, and also use that name for the output file name."/>
                         </StackPanel>
                         <StackPanel Orientation="Horizontal">

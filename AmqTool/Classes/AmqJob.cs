@@ -110,7 +110,8 @@ namespace AmqTool
         [JsonIgnore]
         public readonly string DisabledPrefix = "[<DISABLED>] ";
 
-        public AmqJob()
+        // Json.NET uses this one, whatever is missing in the file keeps the default
+        public AmqJob() : this(0)
         {
         }
 
@@ -477,7 +478,12 @@ namespace AmqTool
         [JsonIgnore] public UploadProgress UploadProgress { get; } = new UploadProgress();
 
 
+        /// <summary>Greyed out and nothing of it was ever rendered: it never comes back by itself, so a new one can take its place</summary>
+        [JsonIgnore] public bool __IsDead => JobFailed && new[] { Rendered720File, Rendered480File, RenderedMP3File, CatboxLink720, CatboxLink480, CatboxLinkMP3 }.All(string.IsNullOrEmpty);
+
         //// Other properties
+        /// <summary>Name of the JobCategory it's in</summary>
+        public string Category { get; set; }
         public long UsedAudioId_Warning1Based { get; set; }
         public long UsedSubsId_Warning0Based { get; set; }
         public string ShowTitleFullPath { get; set; }

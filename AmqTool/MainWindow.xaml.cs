@@ -9,6 +9,7 @@ using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.RegularExpressions;
 using System.Threading;
@@ -25,6 +26,7 @@ using System.Windows.Media.Imaging;
 using System.Windows.Navigation;
 using System.Windows.Shapes;
 using System.Windows.Forms.Integration;
+using System.Windows.Interop;
 using System.Xml.Serialization;
 using Mpv.Net.Wpf;
 using System.Net;
@@ -146,7 +148,7 @@ namespace AmqTool
             //restore jobs
             if (!File.Exists("jobs.json")) File.Create("jobs.json").Close();
             JobsOBS = JsonConvert.DeserializeObject<ObservableCollection<AmqJob>>(File.ReadAllText("jobs.json")) ?? new ObservableCollection<AmqJob>();
-            JobsLV.ItemsSource = JobsOBS;
+            SetupCategories();
             RenderTabs.ItemsSource = renderLanes;
             foreach (var j in JobsOBS)
                 j.EnableBasics();
@@ -199,6 +201,9 @@ namespace AmqTool
 
             UpdateStartButton();
             CheckForUpdatesInBackground();
+            newJobsTimer.Tick += (s, ee) => LookForNewJobs();
+            newJobsTimer.Start();
+            LookForNewJobs();
 
             //_AdvCbx.ItemsSource = advExtensions;
             //_AdvCbx.SelectedIndex = 0;
@@ -208,6 +213,7 @@ namespace AmqTool
         {
             if (!canRun) return;
             window_closing = true;
+            newJobsTimer.Stop();
             try
             {
                 KillRenders();
@@ -1248,7 +1254,7 @@ namespace AmqTool
                     MessageBox.Show(Application.Current.MainWindow, "There are no jobs in the list right now.", "No jobs to clear", MessageBoxButton.OK, MessageBoxImage.Information);
                     return;
                 }
-                var res = MessageBox.Show(Application.Current.MainWindow, "Are you sure that you want to clear the entire jobs list?\nThis action can not be undone!", "Clearing jobs", MessageBoxButton.YesNo, MessageBoxImage.Question);
+                var res = MessageBox.Show(Application.Current.MainWindow, $"Are you sure that you want to clear the entire jobs list ({JobCount(JobsOBS.Count)}, all categories)?\nThis action can not be undone!", "Clearing jobs", MessageBoxButton.YesNo, MessageBoxImage.Question);
                 if (res == MessageBoxResult.Yes)
                 {
                     JobsOBS.Clear();
@@ -1282,6 +1288,7 @@ namespace AmqTool
                     var name = j.OutFileName ?? "";
                     if (name.Contains('_') || name.IndexOfAny(System.IO.Path.GetInvalidFileNameChars()) >= 0)
                     {
+                        ShowJob(j);
                         MessageBox.Show(Application.Current.MainWindow, $"{j.ShowTitle}\n\nThe out file name \"{name}\" can't be used: no _ (underscore) and none of these: \\ / : * ? \" < > |\n\nRename it in the jobs list and start again.", "Invalid out file name", MessageBoxButton.OK, MessageBoxImage.Warning);
                         return;
                     }
@@ -1307,6 +1314,7 @@ namespace AmqTool
                             isOK = false;
                             j.DisableJob();
                             UpdateJobsJsonFile();
+                            ShowJob(j);
                             var res = MessageBox.Show(Application.Current.MainWindow, $"Why are you trying to render this same file twice? Disabling and skipping this job.\n\n{aa}\n\nStart/continue render process anyway?", "Invalid job.", MessageBoxButton.YesNo, MessageBoxImage.Warning);
                             if (res == MessageBoxResult.No) return;
                             break;
@@ -1319,6 +1327,7 @@ namespace AmqTool
                     if (err == "") continue;
                     j.DisableJob();
                     UpdateJobsJsonFile();
+                    ShowJob(j);
                     j.JobFinished = true;
                     MessageBox.Show(Application.Current.MainWindow, $"{j.ShowTitleToolTip}\n\n{err}", "Invalid job. Re-add it or just delete it.", MessageBoxButton.OK, MessageBoxImage.Warning);
                     j.ShowTitleToolTip += $"   DISABLED BECASUE:   {err}";
@@ -1385,9 +1394,9 @@ namespace AmqTool
                 {
                     first = false;
                     // bring the ones that just started into view, the finished jobs above them can be a long list
-                    JobsLV.ScrollIntoView(renderLanes.Last().Job);
+                    ScrollToJob(renderLanes.Last().Job);
                     JobsLV.UpdateLayout();
-                    JobsLV.ScrollIntoView(renderLanes[0].Job);
+                    ScrollToJob(renderLanes[0].Job);
                     RenderTabs.SelectedIndex = 0;
                     try { ShowRenderProgress(); } catch { }
                 }
@@ -1423,6 +1432,7 @@ namespace AmqTool
 
             renderProgress = null;
             isProcessing = false;
+            RefreshCategories();
             SwitchToMpv();
         }
 
@@ -1445,6 +1455,7 @@ namespace AmqTool
             renderProgress.JobStarted(j);
             lane.Start(j);
             j.RenderingBrush = lane.Color;
+            RefreshCategories();
 
             bool ok = true;
             try
@@ -1483,6 +1494,7 @@ namespace AmqTool
                 if (!ok) renderFailed.Add(j.OutFileName);
             }
             lane.Finish(!isProcessing ? "stopped" : ok ? "done" : "failed");
+            RefreshCategories();
         }
 
         /// <param name="quality">720/480</param>
@@ -1806,7 +1818,7 @@ namespace AmqTool
             foreach (var lane in renderLanes)
                 lane.Output.Visibility = lane == selected ? Visibility.Visible : Visibility.Collapsed;
             if (!isOnConsole) ToggleToConsole(); // back from previewing a finished job
-            if (selected.Job != null) JobsLV.ScrollIntoView(selected.Job);
+            if (selected.Job != null) ScrollToJob(selected.Job);
         }
 
         private void RenderSettings_Click(object sender, RoutedEventArgs e) => OpenRenderSettings();
@@ -1839,7 +1851,7 @@ namespace AmqTool
 
         private void IsFalseAllPropsJobs()
         {
-            foreach (AmqJob item in JobsLV.Items)
+            foreach (AmqJob item in JobsOBS)
             {
                 item.SetAllToFalse();
             }
@@ -1847,7 +1859,7 @@ namespace AmqTool
 
         private void PrepareSubpathsForJobOutputs()
         {
-            foreach (AmqJob item in JobsLV.Items)
+            foreach (AmqJob item in JobsOBS)
             {
                 item.SetAllToFalse();
             }
@@ -2298,6 +2310,7 @@ namespace AmqTool
 
         private void UpdateJobsJsonFile()
         {
+            RefreshCategories(); // every change to a job ends up here
             var jsonString = JsonConvert.SerializeObject(JobsOBS);
             File.WriteAllText("jobs.json", jsonString);
         }
@@ -2555,6 +2568,7 @@ namespace AmqTool
         private async void MPV_ADD_JOB_GET_CLIPS_Click(object sender, RoutedEventArgs e)
         {
             var theTime = PROCESS_TIME_T.Text;
+            var category = categories.Selected; // the one that's checked now, measuring the volume below takes a moment
             try
             {
                 MPV_ADD_JOB_GET_CLIPS.IsEnabled = false;
@@ -2706,10 +2720,7 @@ namespace AmqTool
                     return;
                 }
 
-                int id = JobsOBS.Count;
-                for (; JobsOBS.FirstOrDefault(x => x.Id == id) != null; ++id) { }
-
-                var job = new AmqJob(id)
+                var job = new AmqJob(NewJobId())
                 {
                     OutFileName = outFname,
                     ShowTitleFullPath = inPath,
@@ -2745,7 +2756,10 @@ namespace AmqTool
                 if (!t_.Contains(".")) t = t_;
                 job.ShowTitleToolTip += $"  SS: {Player.startTimestamp.StrVal}  TO: {Player.endTimestamp.StrVal}  T: {t}";
 
-                JobsOBS.Add(job);
+                if (category == null || !categories.All.Contains(category)) // there's none, or it got deleted meanwhile
+                    category = categories.Selected ?? AddCategory(JobCategories.DefaultName);
+                AddJobTo(category, job);
+                ShowJob(job);
 
                 //Backup jobs
                 UpdateJobsJsonFile();
@@ -2764,6 +2778,315 @@ namespace AmqTool
             }
         }
 
+        #endregion
+
+        #region Categories of the jobs list
+        // JobsOBS is one flat list, always sorted the way it's shown: category after category. The ListBox shows jobRows: the header
+        // of each category (a JobCategory), and below it its jobs if it's expanded. A grouped CollectionView could do that too, but
+        // like this the list stays virtualized and ScrollIntoView, containers of jobs etc. work like in any other list.
+        readonly ObservableCollection<object> jobRows = new ObservableCollection<object>();
+        JobCategories categories;
+
+        private void SetupCategories()
+        {
+            // Scripts add jobs to jobs.json too. With the same Id twice, a button would find the wrong job
+            foreach (var j in JobsOBS.GroupBy(x => x.Id).SelectMany(x => x.Skip(1)).ToList()) j.Id = NewJobId();
+
+            categories = new JobCategories(JobsOBS);
+            JobsOBS = new ObservableCollection<AmqJob>(categories.InOrder(JobsOBS));
+            JobsOBS.CollectionChanged += (s, e) => RefreshJobRows();
+            RefreshJobRows();
+            JobsLV.ItemsSource = jobRows;
+            categories.Save();
+        }
+
+        private int NewJobId()
+        {
+            int id = JobsOBS.Count;
+            while (JobsOBS.Any(x => x.Id == id)) ++id;
+            return id;
+        }
+
+        private IEnumerable<AmqJob> JobsIn(JobCategory c) => JobsOBS.Where(x => x.Category == c.Name);
+
+        private static string JobCount(int count) => $"{count} job{(count == 1 ? "" : "s")}";
+
+        /// <summary>Makes jobRows fit the jobs and categories, only touching the rows that change. JobsOBS calls it by itself</summary>
+        private void RefreshJobRows()
+        {
+            var rows = categories.All.SelectMany(c => new object[] { c }.Concat(c.Expanded ? JobsIn(c) : Enumerable.Empty<AmqJob>())).ToList();
+            var staying = new HashSet<object>(rows);
+            for (int i = jobRows.Count - 1; i >= 0; i--)
+                if (!staying.Contains(jobRows[i])) jobRows.RemoveAt(i);
+            for (int i = 0; i < rows.Count; i++)
+            {
+                if (i < jobRows.Count && jobRows[i] == rows[i]) continue;
+                int old = jobRows.IndexOf(rows[i]);
+                if (old >= 0) jobRows.Move(old, i);
+                else jobRows.Insert(i, rows[i]);
+            }
+            RefreshCategories();
+        }
+
+        /// <summary>The "4 jobs, 1 waiting" in the headers, and which of them can be deleted</summary>
+        private void RefreshCategories()
+        {
+            var rendering = new HashSet<AmqJob>(renderLanes.Where(x => x.Busy).Select(x => x.Job));
+            foreach (var c in categories.All)
+            {
+                var jobs = JobsIn(c).ToList();
+                int now = jobs.Count(rendering.Contains), waiting = jobs.Count(x => !x.JobFinished && !rendering.Contains(x));
+                c.Count = jobs.Count == 0 ? "empty" : JobCount(jobs.Count) + (now > 0 ? $", {now} rendering" : "") + (waiting > 0 ? $", {waiting} waiting" : "");
+                c.CanDelete = renderProgress == null || (now == 0 && waiting == 0); // the waiting ones are part of the run too
+            }
+        }
+
+        private void SetExpanded(JobCategory c, bool expanded)
+        {
+            if (c.Expanded == expanded) return;
+            c.Expanded = expanded;
+            RefreshJobRows();
+            categories.Save();
+        }
+
+        /// <summary>Scrolls to the job, or to the header of its category if that's collapsed</summary>
+        private void ScrollToJob(AmqJob job)
+        {
+            var row = jobRows.Contains(job) ? job : (object)categories.Of(job);
+            if (row != null) JobsLV.ScrollIntoView(row);
+        }
+
+        /// <summary>Expands its category if it's collapsed and scrolls to the job</summary>
+        private void ShowJob(AmqJob job)
+        {
+            var c = categories.Of(job);
+            if (c != null) SetExpanded(c, true);
+            JobsLV.UpdateLayout();
+            ScrollToJob(job);
+        }
+
+        /// <summary>At the end of the category</summary>
+        private void AddJobTo(JobCategory c, AmqJob job)
+        {
+            job.Category = c.Name;
+            int place = categories.IndexOf(job);
+            JobsOBS.Insert(JobsOBS.Count(x => categories.IndexOf(x) <= place), job);
+        }
+
+        /// <summary>A new one that's checked and expanded, or only gives the check mark to the one that has this name already</summary>
+        private JobCategory AddCategory(string name, bool check = true)
+        {
+            var c = categories.Add(name);
+            if (check) categories.Select(c);
+            RefreshJobRows();
+            categories.Save();
+            JobsLV.UpdateLayout();
+            JobsLV.ScrollIntoView(c);
+            return c;
+        }
+
+        private void MoveJob(AmqJob job, JobCategory to)
+        {
+            // (an open menu doesn't stop anything, both could be gone by now)
+            if (!JobsOBS.Contains(job) || !categories.All.Contains(to) || categories.Of(job) == to) return;
+            JobsOBS.Remove(job);
+            AddJobTo(to, job);
+            UpdateJobsJsonFile();
+        }
+
+        private void RenameCategory(JobCategory c)
+        {
+            var name = CategoryName.Ask(this, categories, c);
+            if (name == null || name == c.Name) return;
+            foreach (var j in JobsIn(c).ToList()) j.Category = name;
+            c.Name = name;
+            UpdateJobsJsonFile();
+            categories.Save();
+        }
+
+        private void DeleteCategory(JobCategory c)
+        {
+            if (!c.CanDelete || !categories.All.Contains(c)) return;
+            var jobs = JobsIn(c).ToList();
+            int waiting = jobs.Count(x => !x.JobFinished);
+            var question = jobs.Count == 0
+                ? $"Delete the category \"{c.Name}\"? There are no jobs in it."
+                : $"Delete the category \"{c.Name}\"?\n\n{JobCount(jobs.Count)} will be removed from the list{(waiting > 0 ? $", {waiting} of them not rendered yet" : "")}. Rendered files stay on your disk.";
+            if (MessageBox.Show(this, question, "Delete category", MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes) return;
+            foreach (var j in jobs) JobsOBS.Remove(j);
+            categories.Remove(c);
+            RefreshJobRows();
+            UpdateJobsJsonFile();
+            categories.Save();
+        }
+
+        private static JobCategory CategoryOf(object headerPart) => (headerPart as FrameworkElement)?.DataContext as JobCategory;
+
+        private void NewCategory_Click(object sender, RoutedEventArgs e)
+        {
+            var name = CategoryName.Ask(this, categories);
+            if (name != null) AddCategory(name);
+        }
+
+        private void CategoryHeader_Click(object sender, RoutedEventArgs e)
+        {
+            var c = CategoryOf(sender);
+            if (c != null) SetExpanded(c, !c.Expanded);
+        }
+
+        private void CategoryCheck_Click(object sender, RoutedEventArgs e)
+        {
+            var c = CategoryOf(sender);
+            if (c == null) return;
+            categories.Select(c);
+            categories.Save();
+        }
+
+        private void CategoryDelete_Click(object sender, RoutedEventArgs e)
+        {
+            var c = CategoryOf(sender);
+            if (c != null) DeleteCategory(c);
+        }
+
+        private void JobsLV_ContextMenuOpening(object sender, ContextMenuEventArgs e)
+        {
+            var row = ItemsControl.ContainerFromElement(JobsLV, e.OriginalSource as DependencyObject) as ListBoxItem;
+            if (row == null) return;
+            e.Handled = true;
+            // The buttons of a job have right clicks of their own (red X, simulate)
+            if (row.DataContext is AmqJob && IsInButton(e.OriginalSource as DependencyObject)) return;
+            var menu = RowMenu(row.DataContext);
+            menu.PlacementTarget = row;
+            menu.IsOpen = true;
+        }
+
+        private static bool IsInButton(DependencyObject o)
+        {
+            for (; o is Visual && !(o is ListBoxItem); o = VisualTreeHelper.GetParent(o))
+                if (o is ButtonBase) return true;
+            return false;
+        }
+
+        /// <summary>What a right click on a job or on the header of a category opens</summary>
+        private ContextMenu RowMenu(object row)
+        {
+            var menu = new ContextMenu();
+            MenuItem Add(string text, Action click)
+            {
+                var item = new MenuItem { Header = text.Replace("_", "__") }; // (a single _ would be the access key)
+                if (click == null) item.IsEnabled = false;
+                else item.Click += (s, e) => click();
+                menu.Items.Add(item);
+                return item;
+            }
+
+            if (row is JobCategory category)
+            {
+                Add("Rename", () => RenameCategory(category));
+                Add("Delete", category.CanDelete ? () => DeleteCategory(category) : (Action)null);
+            }
+            if (row is AmqJob job)
+            {
+                Add("Move to", null).FontWeight = FontWeights.Bold;
+                foreach (var c in categories.All)
+                {
+                    bool here = c == categories.Of(job);
+                    var item = Add(c.Name, here ? (Action)null : () => MoveJob(job, c));
+                    if (here) item.Icon = new Image { Source = (ImageSource)Application.Current.Resources["CheckIcon"] };
+                }
+                menu.Items.Add(new Separator());
+                Add("New category...", () =>
+                {
+                    var name = CategoryName.Ask(this, categories);
+                    if (name != null) MoveJob(job, AddCategory(name, check: false));
+                });
+            }
+            return menu;
+        }
+        #endregion
+
+        #region New jobs from scripts
+        readonly DispatcherTimer newJobsTimer = new DispatcherTimer(DispatcherPriority.Background) { Interval = TimeSpan.FromSeconds(3) };
+        bool lookingForNewJobs;
+
+        [DllImport("user32.dll")]
+        static extern bool IsWindowEnabled(IntPtr hWnd);
+
+        // Not while jobs are rendering, and not behind an open message box or dialog: the code that opened it goes on with the list as it was
+        private bool CanAddNewJobs => !window_closing && !isProcessing && renderProgress == null && IsWindowEnabled(new WindowInteropHelper(this).Handle);
+
+        /// <summary>Imports what's in the newJobs folder, see NewJobs</summary>
+        private async void LookForNewJobs()
+        {
+            if (lookingForNewJobs || !CanAddNewJobs) return;
+            lookingForNewJobs = true;
+            var messages = new List<string>();
+            try
+            {
+                var outPath = config.conf.Folders.DefaultOutPath;
+                foreach (var file in await Task.Run(() => NewJobs.Find(outPath)))
+                    if (CanAddNewJobs) messages.Add(ImportNewJobs(file)); // otherwise next time
+            }
+            catch (Exception ex)
+            {
+                // the folder isn't there right now, jobs.json is in use... It's tried again in a few seconds, so no popup
+                Console.WriteLine($"Looking for new jobs failed: {ex.Message}");
+            }
+            finally
+            {
+                lookingForNewJobs = false;
+            }
+            if (messages.Count > 0) SetStatusBarText(string.Join("   |   ", messages), SB.left);
+        }
+
+        /// <returns>what to tell in the status bar</returns>
+        private string ImportNewJobs(NewJobs.InboxFile file)
+        {
+            NewJobs import;
+            try
+            {
+                import = NewJobs.Parse(file);
+            }
+            catch (Exception ex)
+            {
+                bool moved = NewJobs.MoveTo(file, "failed");
+                return $"Couldn't read {file.Name}{(moved ? ", it's in newJobs\\failed now" : "")}: {ex.Message.Split('\r', '\n')[0]}";
+            }
+
+            var c = string.IsNullOrWhiteSpace(import.Category) ? categories.Selected ?? categories.Add(JobCategories.DefaultName) : categories.Add(import.Category);
+            if (import.Select || categories.Selected == null) categories.Select(c);
+            RefreshJobRows();
+
+            var added = new List<AmqJob>();
+            foreach (var job in import.Jobs)
+            {
+                double start = RenderEstimate.ToSeconds(job.Timestamps.startTime_SS);
+                var same = JobsOBS.Where(x => x.OutFileName == job.OutFileName && RenderEstimate.ToSeconds(x.Timestamps.startTime_SS) == start).ToList();
+                if (same.Any(x => !x.__IsDead)) continue; // it's in the list already
+                job.Id = NewJobId();
+                job.EnableBasics();
+                job.ReCheck();
+                AddJobTo(c, job);
+                foreach (var dead in same)
+                {
+                    if (categories.Of(dead) == c) JobsOBS.Move(JobsOBS.IndexOf(job), JobsOBS.IndexOf(dead)); // takes its place
+                    JobsOBS.Remove(dead);
+                }
+                added.Add(job);
+            }
+            if (import.Select)
+            {
+                SetExpanded(c, true);
+                JobsLV.UpdateLayout();
+                JobsLV.ScrollIntoView(added.Count > 0 ? added[0] : (object)c);
+            }
+            UpdateJobsJsonFile();
+            categories.Save();
+            NewJobs.MoveTo(file, "done");
+
+            int skipped = import.Jobs.Count - added.Count;
+            return $"{(added.Count == 1 ? "1 new job" : $"{added.Count} new jobs")} in \"{c.Name}\"{(skipped > 0 ? $" ({skipped} {(skipped == 1 ? "was" : "were")} in the list already)" : "")}";
+        }
         #endregion
 
         #region ffmpeg arg builder
@@ -3149,11 +3472,10 @@ namespace AmqTool
             var idx = MyIdxById(MyID(sender as Button));
             var j = JobsOBS[idx];
 
-            int id = JobsOBS.Count;
-            for (; JobsOBS.FirstOrDefault(x => x.Id == id) != null; ++id) { }
             // this could techically be a copy contructor, but eh
-            var job = new AmqJob(id)
+            var job = new AmqJob(NewJobId())
             {
+                Category = j.Category,
                 OutFileName = j.OutFileName,
                 OutFileSubDirectory = j.OutFileSubDirectory,
                 ShowTitleFullPath = j.ShowTitleFullPath,

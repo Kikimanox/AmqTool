@@ -27,7 +27,7 @@ namespace AmqTool
         // Set AMQTOOL_UPDATE_URL to a local "releases/latest"-style json to test updating without publishing anything
         static string LatestReleaseApiUrl => Environment.GetEnvironmentVariable("AMQTOOL_UPDATE_URL") ?? $"https://api.github.com/repos/{GitHubRepo}/releases/latest";
 
-        static readonly string[] UserDataFiles = { "config.json", "private_config.json", "jobs.json", "volume_jobs.json" };
+        static readonly string[] UserDataFiles = { "config.json", "private_config.json", "jobs.json", "job_categories.json", "volume_jobs.json" };
 
         public static Version CurrentVersion
         {

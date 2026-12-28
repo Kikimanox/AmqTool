@@ -14,7 +14,7 @@ namespace AmqTool
     /// </summary>
     public static class OldInstallImport
     {
-        static readonly string[] DataFiles = { "config.json", "private_config.json", "jobs.json", "volume_jobs.json" };
+        static readonly string[] DataFiles = { "config.json", "private_config.json", "jobs.json", "job_categories.json", "volume_jobs.json" };
 
         public static void OfferIfFirstRun()
         {

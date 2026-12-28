@@ -100,8 +100,10 @@
     <Compile Include="Classes\AmqJob.cs" />
     <Compile Include="Classes\AutoVolume.cs" />
     <Compile Include="Classes\CopyFeedback.cs" />
+    <Compile Include="Classes\JobCategories.cs" />
     <Compile Include="Classes\Litterbox.cs" />
     <Compile Include="Classes\MyLocker.cs" />
+    <Compile Include="Classes\NewJobs.cs" />
     <Compile Include="Classes\OldInstallImport.cs" />
     <Compile Include="Classes\RenderEstimate.cs" />
     <Compile Include="Classes\RenderLane.cs" />
@@ -115,6 +117,9 @@
     </Compile>
     <Compile Include="Windows\About.xaml.cs">
       <DependentUpon>About.xaml</DependentUpon>
+    </Compile>
+    <Compile Include="Windows\CategoryName.xaml.cs">
+      <DependentUpon>CategoryName.xaml</DependentUpon>
     </Compile>
     <Compile Include="Windows\ConfigSetup.xaml.cs">
       <DependentUpon>ConfigSetup.xaml</DependentUpon>
@@ -149,6 +154,10 @@
       <Generator>MSBuild:Compile</Generator>
     </Page>
     <Page Include="Windows\About.xaml">
+      <SubType>Designer</SubType>
+      <Generator>MSBuild:Compile</Generator>
+    </Page>
+    <Page Include="Windows\CategoryName.xaml">
       <SubType>Designer</SubType>
       <Generator>MSBuild:Compile</Generator>
     </Page>

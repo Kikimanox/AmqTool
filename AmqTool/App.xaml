@@ -1068,6 +1068,105 @@
             </Style.Triggers>
         </Style>
 
+        <!--Categories of the jobs list-->
+        <Style x:Key="JobsBTN_Trash" TargetType="Button">
+            <Setter Property="Height" Value="{StaticResource WidthHeight}"></Setter>
+            <Setter Property="Width" Value="{StaticResource WidthHeight}"></Setter>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border CornerRadius="2">
+                            <Image Margin="2" Source="pack://application:,,,/Assets/Icons/trash.png"/>
+                            <Border.Style>
+                                <Style TargetType="{x:Type Border}">
+                                    <Setter Property="Background" Value="#7d7d7d"/>
+                                    <Style.Triggers>
+                                        <Trigger Property="Border.IsMouseOver" Value="True">
+                                            <Setter Property="Border.Background" Value="#f55849"/>
+                                        </Trigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </Border.Style>
+                        </Border>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+            <Style.Triggers>
+                <Trigger Property="IsMouseOver" Value="True">
+                    <Setter Property="Cursor" Value="Hand"/>
+                </Trigger>
+                <Trigger Property="IsEnabled" Value="True">
+                    <Setter Property="Opacity" Value="1"/>
+                </Trigger>
+                <Trigger Property="IsEnabled" Value="False">
+                    <Setter Property="Opacity" Value="0.2"/>
+                </Trigger>
+            </Style.Triggers>
+        </Style>
+
+        <!--DataContext: a JobCategory. Only one of them has the check mark-->
+        <Style x:Key="CategoryCheck" TargetType="Button">
+            <Setter Property="Height" Value="{StaticResource WidthHeight}"></Setter>
+            <Setter Property="Width" Value="{StaticResource WidthHeight}"></Setter>
+            <Setter Property="AutomationProperties.Name" Value="Check"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="Bd" CornerRadius="2" BorderThickness="1" BorderBrush="#777" Background="#1e1e1e">
+                            <Image x:Name="Mark" Margin="3" Source="pack://application:,,,/Assets/Icons/checkmark.png" RenderOptions.BitmapScalingMode="Fant" Visibility="Hidden"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="#4d6b4d"/>
+                                <Setter TargetName="Bd" Property="BorderBrush" Value="LightGreen"/>
+                            </Trigger>
+                            <DataTrigger Binding="{Binding IsChecked}" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="LightGreen"/>
+                                <Setter TargetName="Bd" Property="BorderBrush" Value="LightGreen"/>
+                                <Setter TargetName="Mark" Property="Visibility" Value="Visible"/>
+                            </DataTrigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+            <Style.Triggers>
+                <Trigger Property="IsMouseOver" Value="True">
+                    <Setter Property="Cursor" Value="Hand"/>
+                </Trigger>
+            </Style.Triggers>
+        </Style>
+
+        <Style x:Key="NewCategoryBtn" TargetType="Button">
+            <Setter Property="UseLayoutRounding" Value="True"/>
+            <Setter Property="Height" Value="24"/>
+            <Setter Property="Width" Value="120"/>
+            <Setter Property="FontSize" Value="12px"/>
+            <Setter Property="Opacity" Value="0.8"/>
+            <Setter Property="Background" Value="#a4f79c"/>
+            <Setter Property="HorizontalAlignment" Value="Left"/>
+            <Setter Property="VerticalAlignment" Value="Center"/>
+            <Setter Property="Foreground" Value="{DynamicResource PrimaryText}"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="{x:Type Button}">
+                        <Border Background="{TemplateBinding Background}" CornerRadius="3">
+                            <StackPanel Orientation="Horizontal" HorizontalAlignment="Center" VerticalAlignment="Center">
+                                <Image Width="16" Height="16" Margin="0 0 4 0" Source="pack://application:,,,/Assets/Icons/plus-thick.png"/>
+                                <ContentPresenter VerticalAlignment="Center"/>
+                            </StackPanel>
+                        </Border>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+            <Style.Triggers>
+                <Trigger Property="IsMouseOver" Value="True">
+                    <Setter Property="Cursor" Value="Hand"/>
+                    <Setter Property="Background" Value="#79f26d"/>
+                    <Setter Property="Opacity" Value="1"/>
+                </Trigger>
+            </Style.Triggers>
+        </Style>
+
         <!--Why did I even duplicate this one-->
         <Style x:Key="ModeButton_NoShadow_AddJob" TargetType="Button">
             <Setter Property="UseLayoutRounding" Value="True"/>
