@@ -1363,6 +1363,7 @@ namespace AmqTool
 
             IsFalseAllPropsJobs();
             PrepareSubpathsForJobOutputs();
+            foreach (var j in JobsOBS) j.UnlockWhileOthersRender(); // the ones that were finished before
             SwitchToConsole();
             isProcessing = true;
 
@@ -1464,6 +1465,7 @@ namespace AmqTool
                 if (isProcessing) // otherwise it was stopped somewhere in the middle, so it's not finished
                 {
                     j.JobFinished = true;
+                    j.UnlockWhileOthersRender();
                     UpdateJobsJsonFile();
                 }
             }
@@ -1800,9 +1802,11 @@ namespace AmqTool
         private void RenderTabs_SelectionChanged(object sender, SelectionChangedEventArgs e)
         {
             var selected = RenderTabs.SelectedItem as RenderLane;
+            if (selected == null) return; // the player is showing instead (ToggleToMpv), or the run is over
             foreach (var lane in renderLanes)
                 lane.Output.Visibility = lane == selected ? Visibility.Visible : Visibility.Collapsed;
-            if (selected?.Job != null) JobsLV.ScrollIntoView(selected.Job);
+            if (!isOnConsole) ToggleToConsole(); // back from previewing a finished job
+            if (selected.Job != null) JobsLV.ScrollIntoView(selected.Job);
         }
 
         private void RenderSettings_Click(object sender, RoutedEventArgs e) => OpenRenderSettings();
@@ -1922,6 +1926,7 @@ namespace AmqTool
                     return;
                 }
                 allFiles = files;
+                if (isProcessing && isOnConsole) ToggleToMpv(); // the console is in the player's place while rendering
                 Player.LoadFile(files[0]);
                 SetStatusBarText(files[0], SB.left);
                 SetStatusBarText($"1/{allFiles.Length}", SB.right);
@@ -1934,6 +1939,7 @@ namespace AmqTool
                 recv = checkIfActuallyUrl(recv);
                 if (recv != "")
                 {
+                    if (isProcessing && isOnConsole) ToggleToMpv();
                     Player.LoadFile(recv);
                     SetStatusBarText(recv, SB.left);
                     SetStatusBarText($"1/1", SB.right);
@@ -2009,7 +2015,7 @@ namespace AmqTool
             EndTime = Player.endTimestamp.StrVal;
             Player.PlayPause();
 
-            if (!ActuallyDontChangeView)
+            if (!ActuallyDontChangeView && !isProcessing) // the mode can't change while jobs are rendering, but the video can play
             {
                 previousState.CurrentState = state.CurrentState;
                 state.CurrentState = States.Clips;
@@ -2038,6 +2044,8 @@ namespace AmqTool
                 time_len_txt_existed = "";
             }
             playerLoaded = true;
+            // it starts playing once it's loaded, but someone can be back at the render tabs by then
+            if (isProcessing && isOnConsole) Player.PauseIfPlaying();
         }
 
         private void MpvPlayer_GetJumpTime(object sender, string jumpType, string timeStr)
@@ -2482,6 +2490,7 @@ namespace AmqTool
             MPV_Clips.Visibility = Visibility.Visible;
             _CONSOLE_GRID.Visibility = Visibility.Collapsed;
             isOnConsole = false;
+            RenderTabs.SelectedItem = null; // while rendering the tabs stay above the player, none of them is showing now
         }
 
         public void SwitchToConsole()
@@ -3797,11 +3806,6 @@ namespace AmqTool
                 return;
             }
 
-            if (isProcessing)
-            {
-                MessageBox.Show(Application.Current.MainWindow, "Can only middle mouse button click this while rendering.");
-                return;
-            }
             LoadVideoIntoPlayer(f);
         }
         private void TextBlock_MouseDown_Preview4(object sender, MouseButtonEventArgs e)
@@ -3818,11 +3822,6 @@ namespace AmqTool
                 return;
             }
 
-            if (isProcessing)
-            {
-                MessageBox.Show(Application.Current.MainWindow, "Can only middle mouse button click this while rendering.");
-                return;
-            }
             LoadVideoIntoPlayer(f);
         }
         private void TextBlock_MouseDown_Preview3(object sender, MouseButtonEventArgs e)

@@ -130,43 +130,14 @@
                         <RowDefinition Height="71*"/>
                     </Grid.RowDefinitions>
 
-                    <!--MPV GRID-->
-                    <Grid x:Name="MPV_Clips" Grid.Row="0" Grid.Column="0" Background="#FF2B2B2B" Visibility="Visible">
-                        <Grid>
-                            <Grid.RowDefinitions>
-                                <RowDefinition Height="Auto" />
-                                <RowDefinition />
-                                <RowDefinition Height="60" />
-                                <RowDefinition Height="22"/>
-                            </Grid.RowDefinitions>
-                            <!--Main menu for file selection-->
-                            <!--
-                            <Menu>
-                                <MenuItem Header="File">
-                                    <MenuItem
-                                    Header="Load file..." />
-                                </MenuItem>
-                            </Menu>-->
-                            <!--Mpv controls. Display is the video output-->
-
-                            <mpv:MpvDisplay
-                                Grid.Row="1"
-                                x:Name="Display"
-                                />
-                            <!--Player controller. Main interaction-->
-                            <mpv:MpvPlayer
-                                x:Name="Player"
-                                Grid.Row="2"
-                                Display="{Binding ElementName=Display}" Grid.RowSpan="2"/>
-                        </Grid>
-                    </Grid>
-                    <!--CONSOLE GRID-->
-                    <Grid x:Name="_CONSOLE_GRID" Visibility="Hidden">
+                    <!--The player or the console, with the render tabs above them-->
+                    <Grid Grid.Row="0" Grid.Column="0">
                         <Grid.RowDefinitions>
                             <RowDefinition Height="Auto"/>
                             <RowDefinition/>
                         </Grid.RowDefinitions>
-                        <!--Rendering: one tab (RenderLane) per job at once, in the colour of the job's border in the list. Their outputs go into RenderOutputs-->
+                        <!--Rendering: one tab (RenderLane) per job at once, in the colour of the job's border in the list. Their outputs go into RenderOutputs.
+                            They stay when a finished job gets previewed in the player below, clicking one leads back to its output-->
                         <ListBox x:Name="RenderTabs" Grid.Row="0" Visibility="Collapsed" Background="Transparent" BorderThickness="0" Padding="0"
                                  ScrollViewer.HorizontalScrollBarVisibility="Disabled" ItemContainerStyle="{StaticResource RenderTab}" SelectionChanged="RenderTabs_SelectionChanged">
                             <ListBox.ItemsPanel>
@@ -175,11 +146,44 @@
                                 </ItemsPanelTemplate>
                             </ListBox.ItemsPanel>
                         </ListBox>
-                        <Grid x:Name="RenderOutputs" Grid.Row="1" Visibility="Collapsed"/>
-                        <!--Everything else (volume details)-->
-                        <RichTextBox x:Name="outputBox" Grid.Row="1" Style="{StaticResource ConsoleBox}">
-                            <FlowDocument/>
-                        </RichTextBox>
+                        <!--MPV GRID-->
+                        <Grid x:Name="MPV_Clips" Grid.Row="1" Background="#FF2B2B2B" Visibility="Visible">
+                            <Grid>
+                                <Grid.RowDefinitions>
+                                    <RowDefinition Height="Auto" />
+                                    <RowDefinition />
+                                    <RowDefinition Height="60" />
+                                    <RowDefinition Height="22"/>
+                                </Grid.RowDefinitions>
+                                <!--Main menu for file selection-->
+                                <!--
+                                <Menu>
+                                    <MenuItem Header="File">
+                                        <MenuItem
+                                        Header="Load file..." />
+                                    </MenuItem>
+                                </Menu>-->
+                                <!--Mpv controls. Display is the video output-->
+
+                                <mpv:MpvDisplay
+                                    Grid.Row="1"
+                                    x:Name="Display"
+                                    />
+                                <!--Player controller. Main interaction-->
+                                <mpv:MpvPlayer
+                                    x:Name="Player"
+                                    Grid.Row="2"
+                                    Display="{Binding ElementName=Display}" Grid.RowSpan="2"/>
+                            </Grid>
+                        </Grid>
+                        <!--CONSOLE GRID-->
+                        <Grid x:Name="_CONSOLE_GRID" Grid.Row="1" Visibility="Hidden">
+                            <Grid x:Name="RenderOutputs" Visibility="Collapsed"/>
+                            <!--Everything else (volume details)-->
+                            <RichTextBox x:Name="outputBox" Style="{StaticResource ConsoleBox}">
+                                <FlowDocument/>
+                            </RichTextBox>
+                        </Grid>
                     </Grid>
 
 

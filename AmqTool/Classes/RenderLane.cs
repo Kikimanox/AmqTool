@@ -72,7 +72,7 @@ namespace AmqTool
         public string Title { get => title; private set { title = value; Changed(); Changed(nameof(Hint)); } }
         public string Status { get => status; set { if (status == value) return; status = value; Changed(); Changed(nameof(Hint)); } }
         /// <summary>With many tabs neither of them fits</summary>
-        public string Hint => $"{Title}\n{Status}";
+        public string Hint => $"{Title}\n{Status}\n\nClick to see what ffmpeg says";
         public double Percent { get => percent; set { percent = value; Changed(); } }
         public bool Busy { get => busy; private set { busy = value; Changed(); } }
 

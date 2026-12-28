@@ -1,7 +1,4 @@
-### What's new in 0.16.0
-- **Render several jobs at once**: click the new square next to *Start jobs* (or Edit → Render settings) and pick 1 to 8. For every number it shows how long your list takes, the CPU load and what's recommended for your PC. You can change it while jobs are rendering, and the quality is the same no matter how many run at once
-- **A tab for every render**, with its own color, progress and time left. The job's border in the list has the same color, and clicking a tab shows that job's output
-- **Better progress**: the progress bar moves along with the renders instead of jumping when a file is done, and shows the time left. The message at the end tells how long it took and which jobs failed
-- 2 pass can also be switched in the render settings (applied right away, like in the ffmpeg settings)
-- Fixed: stopping while an mp3 was being made counted the cut off mp3 as done
-- Fixed: two jobs with the same name and different 720p crfs were refused if their 480p crf was the same, even with 480 not ticked
+### What's new in 0.17.0
+- **Finished jobs can be previewed and uploaded while others are still rendering.** The green eye (or the 720 / 480 / mp3 text), the upload button and the copy link buttons work as soon as a job is done, also for jobs that were finished before. Changing the volume, editing, duplicating and removing jobs still waits until everything is done
+- The preview plays in the app. The render tabs stay above the player, click one to get back to its output (this pauses the video)
+- Fixed: opening a video from the File menu while jobs were rendering showed an error and could mix up get clips and process mode. A video dropped into the window while rendering played without being shown

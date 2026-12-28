@@ -191,6 +191,21 @@ namespace AmqTool
             }
         }
 
+        /// <summary>
+        /// This one is done while others are still rendering: whatever only looks at its files or sends them somewhere works
+        /// already (preview, upload, copy links). What changes files or the list stays off until WeDone().
+        /// </summary>
+        public void UnlockWhileOthersRender()
+        {
+            if (!JobFinished || JobFailed) return;
+            __Rendered720File = File.Exists(Rendered720File);
+            __Rendered480File = File.Exists(Rendered480File);
+            __RenderedMP3File = File.Exists(RenderedMP3File);
+            if (!__Rendered720File && !__Rendered480File && !__RenderedMP3File) return;
+            __Rendered720File_EyeBtn = true;
+            __UploadToCatboxAllBTN = !__Uploading;
+        }
+
         public void WeDone()
         {
             // Jobs that got disabled (duplicate out name, missing input...) stay disabled. Without this they came back as
@@ -218,7 +233,7 @@ namespace AmqTool
                 __GetVolumeBTN = true;
                 __EditVolumeValueOrangeBTN = true;
                 __VolumeEditSlider = true;
-                __UploadToCatboxAllBTN = true;
+                __UploadToCatboxAllBTN = !__Uploading; // (an upload that's still going enables it itself when it's done)
             }
             else
             {
@@ -272,6 +287,7 @@ namespace AmqTool
                 __UploadToCatboxAllBTN = true;
             if (!__UploadToCatboxAllBTN && JobFinished)
                 __UploadToCatboxAllBTN = true;
+            if (__Uploading) __UploadToCatboxAllBTN = false;
 
             __Render720 = false;
             __Render480 = false;
