@@ -35,7 +35,7 @@
                     <ControlTemplate TargetType="ListBoxItem">
                         <Border x:Name="Bd" Background="#2d2d2d" BorderBrush="#484848" BorderThickness="1" CornerRadius="3" Margin="1 3 3 3" SnapsToDevicePixels="True">
                             <DockPanel>
-                                <Button x:Name="Check" DockPanel.Dock="Left" Style="{StaticResource CategoryCheck}" Margin="6 0 0 0" Click="CategoryCheck_Click" ToolTip="Put new jobs into this category"/>
+                                <Button x:Name="Target" DockPanel.Dock="Left" Style="{StaticResource CategoryTarget}" Margin="6 0 0 0" Click="CategoryTarget_Click" ToolTip="Put new jobs into this category"/>
                                 <Button DockPanel.Dock="Right" Style="{StaticResource JobsBTN_Trash}" Margin="2 0 6 0" IsEnabled="{Binding CanDelete}" Click="CategoryDelete_Click" AutomationProperties.Name="Delete"
                                         ToolTipService.ShowOnDisabled="True" ToolTip="Delete this category with its jobs. Rendered files stay on your disk. (Not possible while its jobs are rendering)"/>
                                 <Button x:Name="Header" Click="CategoryHeader_Click" Cursor="Hand" AutomationProperties.Name="{Binding Name}" ToolTip="{Binding Name}">
@@ -47,7 +47,13 @@
                                                 <StackPanel Margin="0 4 0 5">
                                                     <!--(up to 2 lines)-->
                                                     <TextBlock Text="{Binding Name}" TextWrapping="Wrap" TextTrimming="CharacterEllipsis" MaxHeight="34" LineHeight="17" LineStackingStrategy="BlockLineHeight" FontFamily="Segoe UI" FontSize="13" FontWeight="SemiBold" Foreground="#fff"/>
-                                                    <TextBlock Text="{Binding Count}" TextWrapping="Wrap" FontFamily="Segoe UI" FontSize="11" Foreground="#aaa"/>
+                                                    <!--(the start button is on the right, away from where one clicks to open or close the category)-->
+                                                    <DockPanel>
+                                                        <Button DockPanel.Dock="Right" Style="{StaticResource CategoryStart}" Margin="0 0 4 0" IsEnabled="{Binding CanStart}" Click="CategoryStart_Click" ToolTipService.ShowOnDisabled="True"
+                                                                ToolTip="Renders only this category: the jobs in it that aren't rendered yet. The big start button below the list does all categories"/>
+                                                        <TextBlock Text="{Binding Count}" TextWrapping="Wrap" FontFamily="Segoe UI" FontSize="11" Foreground="#aaa" Margin="0 1 4 1" VerticalAlignment="Center"/>
+                                                    </DockPanel>
+                                                    <TextBlock x:Name="TargetText" Text="New jobs go here" FontFamily="Segoe UI" FontSize="11" Foreground="LightGreen" Visibility="Collapsed"/>
                                                 </StackPanel>
                                             </DockPanel>
                                             <ControlTemplate.Triggers>
@@ -57,6 +63,9 @@
                                                             <RotateTransform Angle="90"/>
                                                         </Setter.Value>
                                                     </Setter>
+                                                </DataTrigger>
+                                                <DataTrigger Binding="{Binding IsSelected}" Value="True">
+                                                    <Setter TargetName="TargetText" Property="Visibility" Value="Visible"/>
                                                 </DataTrigger>
                                             </ControlTemplate.Triggers>
                                         </ControlTemplate>
@@ -68,11 +77,11 @@
                             <Trigger SourceName="Header" Property="IsMouseOver" Value="True">
                                 <Setter TargetName="Bd" Property="Background" Value="#373737"/>
                             </Trigger>
-                            <!--In the green of the Add job button, that's where its jobs go-->
-                            <DataTrigger Binding="{Binding IsChecked}" Value="True">
+                            <!--In the green of the Add job button, that's where its jobs go. (Rendering is blue, like the start buttons)-->
+                            <DataTrigger Binding="{Binding IsSelected}" Value="True">
                                 <Setter TargetName="Bd" Property="Background" Value="#2a3f2a"/>
                                 <Setter TargetName="Bd" Property="BorderBrush" Value="LightGreen"/>
-                                <Setter TargetName="Check" Property="ToolTip" Value="New jobs go into this category"/>
+                                <Setter TargetName="Target" Property="ToolTip" Value="New jobs go into this category. Click the same button of another category to change that"/>
                             </DataTrigger>
                         </ControlTemplate.Triggers>
                     </ControlTemplate>
@@ -304,7 +313,7 @@
                         <vj:VolumeJobs x:Name="VolumeJobs" Grid.Row="1" Visibility="Collapsed"></vj:VolumeJobs>
                         <!--REGULAR JOBS-->
                         <Button x:Name="NEW_CATEGORY" Grid.Row="0" Style="{StaticResource NewCategoryBtn}" Content="New category" Margin="4 6 0 3" Click="NewCategory_Click" Visibility="{Binding Visibility, ElementName=JobsLV}"
-                                ToolTip="Makes a new category in the jobs list, for example one for every show. New jobs go into the one with the green check mark. Right click a job to move it to another category, right click a category to rename it."/>
+                                ToolTip="Makes a new category in the jobs list, for example one for every show. New jobs go into it until you pick another one with the list button in front of its name. Right click a job to move it to another category, right click a category to rename it."/>
                         <!--The rows are the headers of the categories (JobCategory) and the jobs, see "Categories of the jobs list" in the code-->
                         <ListBox Grid.Row="1" VirtualizingStackPanel.ScrollUnit ="Pixel" x:Name="JobsLV" ContextMenuOpening="JobsLV_ContextMenuOpening" Style="{StaticResource ListBoxJobs}" ScrollViewer.VerticalScrollBarVisibility="Auto" ScrollViewer.HorizontalScrollBarVisibility="Disabled" ScrollViewer.CanContentScroll="True">
                             <!--The job that's rendering right now gets a border in the colour of its tab (always there, just transparent, so nothing moves), and so does its 720/480/mp3 text-->
@@ -393,7 +402,7 @@
                                                 <Button Click="JobsBTN_CheckVideo_Click" ToolTip="Preview the video result (default: 720, for others click on the texts above the checkboxes)" Style="{StaticResource JobsBTN_CheckVideo}" IsEnabled="{Binding __Rendered720File_EyeBtn}" Visibility="{Binding __ShowEyeBtn, Converter={StaticResource BoolToVis}}" Margin="5 0 0 0"/>
                                                 <!--Same spot as the eye: get clips jobs show this until they're rendered-->
                                                 <Button Click="JobsBTN_AutoVolume_Click" ToolTip="Auto volume (AMQ): measures this clip and sets the volume slider so the mean lands around -18 dB, which is what AMQ wants (most songs are between -20 and -16 dB mean). It keeps the max at -1 dB or lower, so if -18 would push the max to 0 dB it goes a bit quieter instead (e.g. -19). The new (max | mean) shows up next to the slider; you can still fine tune the slider before rendering." Style="{StaticResource JobsBTN_AutoVolume}" IsEnabled="{Binding __GetVolumeBTN}" Visibility="{Binding __ShowAutoVolumeBtn, Converter={StaticResource BoolToVis}}" Margin="5 0 0 0"/>
-                                                <Button MouseDown="JobsBTN_VolumeCheck_Click" ToolTip="Check the volume (priority 720 > 480 > mp3only) in process mode, BEFORE RENDERING, this will refresh the volume value of the audio in case you have re-rendered it in Vegas. (in process mode) (meanwhile in get clips mode, this will display the value if you had changed the volume with the slider, aka. if slider is at +3dB, this button will display what the volume would be if you did that change) -- AFTER RENDERING in both modes this will take the rendered file AT VOLUME CHANGE 0 and display the volume for that. Meaning that after rendering this will ignore the slider. If you want to make a volume edit with the slider, use the orange button instead, then after the process the volume values will be updated. NEW: AFTER RENDERING, YOU CAN MIDDLE CLICK THIS IN PROCESS MODE, AND IT PUT THE AUDIO OF THE RENDERED NAME ONTO THE FILE AGAIN" Style="{StaticResource JobsBTN_VolumeCheck_Before}" IsEnabled="{Binding __GetVolumeBTN}"  Margin="5 0 0 0"/>
+                                                <Button PreviewMouseDown="JobsBTN_VolumeCheck_Click" ToolTip="Check the volume (priority 720 > 480 > mp3only) in process mode, BEFORE RENDERING, this will refresh the volume value of the audio in case you have re-rendered it in Vegas. (in process mode) (meanwhile in get clips mode, this will display the value if you had changed the volume with the slider, aka. if slider is at +3dB, this button will display what the volume would be if you did that change) -- AFTER RENDERING in both modes this will take the rendered file AT VOLUME CHANGE 0 and display the volume for that. Meaning that after rendering this will ignore the slider. If you want to make a volume edit with the slider, use the orange button instead, then after the process the volume values will be updated. NEW: AFTER RENDERING, YOU CAN MIDDLE CLICK THIS IN PROCESS MODE, AND IT PUT THE AUDIO OF THE RENDERED NAME ONTO THE FILE AGAIN" Style="{StaticResource JobsBTN_VolumeCheck_Before}" IsEnabled="{Binding __GetVolumeBTN}"  Margin="5 0 0 0"/>
 
                                                 <Button Tag="upload" Click="JobsBTN_Upload_Click" Loaded="UPLButton_Loaded" ToolTip="Start upload to litterbox (links last 72h), or copy all links for discord if it has been uploaded already (expired links get removed so you can upload again)" Style="{StaticResource JobsBTN_Upload}" IsEnabled="{Binding __UploadToCatboxAllBTN}" Margin="5 0 0 0"/>
                                             </StackPanel>
@@ -424,7 +433,8 @@
                     <StackPanel Orientation="Vertical" x:Name="BR_JobsRelated_" Grid.Row="1" Grid.Column="1" Visibility="Visible">
                         <!--Start/Stop stay in the middle, the square is next to them-->
                         <Grid Margin="0 10 0 0">
-                            <Button x:Name="CLIPS_START_JOBS" Style="{StaticResource StartJobsButton}" Content="Start jobs" Click="MPV_Btn_Click" Visibility="Collapsed"/>
+                            <Button x:Name="CLIPS_START_JOBS" Style="{StaticResource StartJobsButton}" Content="Start jobs" Click="MPV_Btn_Click" Visibility="Collapsed"
+                                    ToolTip="Renders every job that isn't rendered yet, in all categories. For only one category there's a small start button in its header."/>
                             <Button x:Name="STOP_JOBS" Style="{StaticResource StopJobsButton}" Visibility="Collapsed" Content="Stop jobs" Click="MPV_Btn_Click"/>
                             <Button x:Name="RENDER_SETTINGS" Style="{StaticResource RenderSettingsBtn}" Visibility="Collapsed" Content="1" HorizontalAlignment="Right" Margin="0 0 10 0" Click="RenderSettings_Click"
                                     ToolTip="How many jobs render at the same time. Click to change it (also while rendering) and to see how long your list takes with 1, 2, 3... at once and what's recommended for this PC."/>
@@ -452,7 +462,10 @@
                             <TextBox LostFocus="TXT_LostFocus" GotFocus="TXT_GotFocus" TextChanged="TXT_Chg" Name="GET_CLIPS_END" Style="{StaticResource Tbx_Edi2}" MinWidth="95px" Text="{Binding EndTime, Mode=TwoWay}" Visibility="Collapsed"/>
                             <Button Click="MPV_Btn_Click" x:Name="MPV_Reset_GC" Style="{StaticResource ModeButton_NoShadow}" Visibility="Collapsed" Background="LightGray" Width="100px" Margin="10 0 0 0" VerticalAlignment="Center" Height="26px" Content="Reset Times"></Button>
                             <TextBox LostFocus="TXT_LostFocus" GotFocus="TXT_GotFocus" TextChanged="TXT_Chg" Name="GET_CLIPS_OUT_TBX" Style="{StaticResource Tbx_Edi3}" MinWidth="120px" Margin="20 0 0 0" Text="{Binding GetClipsOutFileTbx, Mode=TwoWay}"/>
-                            <Button x:Name="MPV_ADD_JOB_GET_CLIPS" Style="{StaticResource ModeButton_NoShadow_AddJob}" Width="80px" Margin="10 0 0 0" VerticalAlignment="Center" Height="26px" Content="Add job" Click="MPV_ADD_JOB_GET_CLIPS_Click" ToolTip="Adds it to the category with the green check mark"></Button>
+                            <Button x:Name="MPV_ADD_JOB_GET_CLIPS" Style="{StaticResource ModeButton_NoShadow_AddJob}" Width="80px" Margin="10 0 0 0" VerticalAlignment="Center" Height="26px" Content="Add job" Click="MPV_ADD_JOB_GET_CLIPS_Click" ToolTip="Adds it to the green category in the jobs list"></Button>
+                            <!--"-> Maebashi Movie"-->
+                            <TextBlock x:Name="ADD_JOB_TARGET" Margin="7 0 3 0" FontFamily="Segoe UI" FontSize="12" Foreground="LightGreen" VerticalAlignment="Center" MaxWidth="230" TextTrimming="CharacterEllipsis"
+                                       ToolTip="New jobs go into this category. To change that, click the list button in front of another category's name"/>
                             <TextBlock Name="Process_FileNameHint" Margin="5 0 0 0" FontSize="10px" HorizontalAlignment="Left" Visibility="Visible" VerticalAlignment="Center" MaxWidth="500px" Foreground="#999" Opacity="0.5" Text="Hint: Same file name as the .flac you rendered in Vegas! (Hover for details)" Style="{StaticResource Bitrates}" ToolTip="In the context menu 'Edit > From vegas flac path' you set the path from where the .flac audio will be taken from. That audio is the audio that you rendered in Vegas. Inside Vegas you will also see the duration of the region that you have rendered out. So set that in the second text box. The program will then take that file, and also use that name for the output file name."/>
                         </StackPanel>
                         <StackPanel Orientation="Horizontal">

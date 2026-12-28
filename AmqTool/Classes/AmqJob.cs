@@ -260,7 +260,7 @@ namespace AmqTool
                 __Rendered720File_EyeBtn = false;
                 __GetVolumeBTN = true;
                 __EditVolumeValueOrangeBTN = false;
-                __VolumeEditSlider = true;
+                __VolumeEditSlider = FromState != States.Process; // (like Add job does it)
             }
 
             

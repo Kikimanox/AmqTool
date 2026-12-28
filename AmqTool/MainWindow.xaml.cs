@@ -46,7 +46,7 @@ namespace AmqTool
         public static bool isOnConsole = false;
         public MyLocker locker = new MyLocker();
         public static Random random = new Random();
-        public bool window_closing = false;
+        public static bool window_closing = false;
         public bool playerLoaded = false;
         public bool canRun = true;
         public bool isProcessing = false;
@@ -721,6 +721,7 @@ namespace AmqTool
             // out file name
             GET_CLIPS_OUT_TBX.Visibility = Visibility.Visible;
             MPV_ADD_JOB_GET_CLIPS.Visibility = Visibility.Visible;
+            ADD_JOB_TARGET.Visibility = Visibility.Visible;
 
             // Frame movements
             OneFrameBackPreviewerGC.Visibility = Visibility.Visible;
@@ -751,6 +752,7 @@ namespace AmqTool
             // out file name
             GET_CLIPS_OUT_TBX.Visibility = Visibility.Visible;
             MPV_ADD_JOB_GET_CLIPS.Visibility = Visibility.Visible;
+            ADD_JOB_TARGET.Visibility = Visibility.Visible;
 
             // Frame movements
             OneFrameBackPreviewerGC.Visibility = Visibility.Visible;
@@ -1231,7 +1233,7 @@ namespace AmqTool
                 if (MessageBox.Show(Application.Current.MainWindow, "Are you sure?", "Cancel all jobs", MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes) return;
                 KillRenders();
                 // MessageBox.Show(Application.Current.MainWindow, "Jobs stopped.", "", MessageBoxButton.OK, MessageBoxImage.Information);
-                // SwitchToMpv(); No need to do this here because RenderAllJobs() does it once everything has stopped
+                // SwitchToMpv(); No need to do this here because RenderJobs() does it once everything has stopped
                 return;
             }
 
@@ -1274,70 +1276,74 @@ namespace AmqTool
             }
 
             if (btn.Name == "CLIPS_START_JOBS")
+                await StartJobs();
+        }
+
+        /// <summary>Checks all jobs that aren't rendered yet and renders them. With a category only the ones in it</summary>
+        private async Task StartJobs(JobCategory only = null)
+        {
+            var jobs = (only == null ? JobsOBS : JobsIn(only)).Where(x => !x.JobFinished).ToList();
+            if (jobs.Count == 0)
             {
-                if (!AnyJobsToProcess())
-                {
-                    MessageBox.Show(Application.Current.MainWindow, "There are no unprocessed jobs in the list.", "Cancelling.", MessageBoxButton.OK, MessageBoxImage.Warning);
-                    return;
-                }
-
-                // Names typed into the jobs list skip the Add job checks. A '_' shifts the file name parsing of the
-                // volume edit (it would delete the 0 volume render and misname the new one), invalid characters fail the render.
-                foreach (var j in JobsOBS.Where(x => !x.JobFinished))
-                {
-                    var name = j.OutFileName ?? "";
-                    if (name.Contains('_') || name.IndexOfAny(System.IO.Path.GetInvalidFileNameChars()) >= 0)
-                    {
-                        ShowJob(j);
-                        MessageBox.Show(Application.Current.MainWindow, $"{j.ShowTitle}\n\nThe out file name \"{name}\" can't be used: no _ (underscore) and none of these: \\ / : * ? \" < > |\n\nRename it in the jobs list and start again.", "Invalid out file name", MessageBoxButton.OK, MessageBoxImage.Warning);
-                        return;
-                    }
-                }
-
-                string t = ((int)(DateTime.UtcNow - new DateTime(1970, 1, 1)).TotalSeconds).ToString();
-                BackupJobsJsonFile(t);
-
-                List<string> test = new List<string>();
-                var outFiles = new HashSet<string>(StringComparer.OrdinalIgnoreCase); // several render at once, two must never write the same file
-                foreach (var j in JobsOBS)
-                {
-                    if (j.JobFinished) continue;
-                    bool isOK = true;
-
-                    foreach (var q in new string[] { "720", "480", "mp3" })
-                    {
-                        // This isgnores the subdirectory setting
-                        var aa = j.BuildFinalOutName(q, 0, true);
-                        // Only what's ticked gets written. (Process mode renders lose the TMP-- in the end)
-                        if (RenderEstimate.Qualities(j).Contains(q) && !outFiles.Add(aa.Replace("TMP--", "")) && q != "mp3")
-                        {
-                            isOK = false;
-                            j.DisableJob();
-                            UpdateJobsJsonFile();
-                            ShowJob(j);
-                            var res = MessageBox.Show(Application.Current.MainWindow, $"Why are you trying to render this same file twice? Disabling and skipping this job.\n\n{aa}\n\nStart/continue render process anyway?", "Invalid job.", MessageBoxButton.YesNo, MessageBoxImage.Warning);
-                            if (res == MessageBoxResult.No) return;
-                            break;
-                        }
-                        test.Add(aa);
-                    }
-                    if (!isOK) continue;
-
-                    var err = j.ValidateJob(); // Check here if job is fine
-                    if (err == "") continue;
-                    j.DisableJob();
-                    UpdateJobsJsonFile();
-                    ShowJob(j);
-                    j.JobFinished = true;
-                    MessageBox.Show(Application.Current.MainWindow, $"{j.ShowTitleToolTip}\n\n{err}", "Invalid job. Re-add it or just delete it.", MessageBoxButton.OK, MessageBoxImage.Warning);
-                    j.ShowTitleToolTip += $"   DISABLED BECASUE:   {err}";
-                    return;
-                }
-                LogWhichTimestampWhatWasDone(t, string.Join("\n", test));
-                test.Clear();
-
-                await RenderAllJobs();
+                MessageBox.Show(Application.Current.MainWindow, "There are no unprocessed jobs in the list.", "Cancelling.", MessageBoxButton.OK, MessageBoxImage.Warning);
+                return;
             }
+
+            // Names typed into the jobs list skip the Add job checks. A '_' shifts the file name parsing of the
+            // volume edit (it would delete the 0 volume render and misname the new one), invalid characters fail the render.
+            foreach (var j in jobs)
+            {
+                var name = j.OutFileName ?? "";
+                if (name.Contains('_') || name.IndexOfAny(System.IO.Path.GetInvalidFileNameChars()) >= 0)
+                {
+                    ShowJob(j);
+                    MessageBox.Show(Application.Current.MainWindow, $"{j.ShowTitle}\n\nThe out file name \"{name}\" can't be used: no _ (underscore) and none of these: \\ / : * ? \" < > |\n\nRename it in the jobs list and start again.", "Invalid out file name", MessageBoxButton.OK, MessageBoxImage.Warning);
+                    return;
+                }
+            }
+
+            string t = ((int)(DateTime.UtcNow - new DateTime(1970, 1, 1)).TotalSeconds).ToString();
+            BackupJobsJsonFile(t);
+
+            List<string> test = new List<string>();
+            var outFiles = new HashSet<string>(StringComparer.OrdinalIgnoreCase); // several render at once, two must never write the same file
+            foreach (var j in jobs)
+            {
+                bool isOK = true;
+
+                foreach (var q in new string[] { "720", "480", "mp3" })
+                {
+                    // This isgnores the subdirectory setting
+                    var aa = j.BuildFinalOutName(q, 0, true);
+                    // Only what's ticked gets written. (Process mode renders lose the TMP-- in the end)
+                    if (RenderEstimate.Qualities(j).Contains(q) && !outFiles.Add(aa.Replace("TMP--", "")) && q != "mp3")
+                    {
+                        isOK = false;
+                        j.DisableJob();
+                        UpdateJobsJsonFile();
+                        ShowJob(j);
+                        var res = MessageBox.Show(Application.Current.MainWindow, $"Why are you trying to render this same file twice? Disabling and skipping this job.\n\n{aa}\n\nStart/continue render process anyway?", "Invalid job.", MessageBoxButton.YesNo, MessageBoxImage.Warning);
+                        if (res == MessageBoxResult.No) return;
+                        break;
+                    }
+                    test.Add(aa);
+                }
+                if (!isOK) continue;
+
+                var err = j.ValidateJob(); // Check here if job is fine
+                if (err == "") continue;
+                j.DisableJob();
+                UpdateJobsJsonFile();
+                ShowJob(j);
+                j.JobFinished = true;
+                MessageBox.Show(Application.Current.MainWindow, $"{j.ShowTitleToolTip}\n\n{err}", "Invalid job. Re-add it or just delete it.", MessageBoxButton.OK, MessageBoxImage.Warning);
+                j.ShowTitleToolTip += $"   DISABLED BECASUE:   {err}";
+                return;
+            }
+            LogWhichTimestampWhatWasDone(t, string.Join("\n", test));
+            test.Clear();
+
+            await RenderJobs(jobs);
         }
 
         #region Rendering the jobs
@@ -1346,6 +1352,7 @@ namespace AmqTool
 
         readonly ObservableCollection<RenderLane> renderLanes = new ObservableCollection<RenderLane>(); // the tabs above the console
         RenderProgress renderProgress; // null when nothing is rendering
+        readonly HashSet<AmqJob> renderRun = new HashSet<AmqJob>(); // the jobs of the run that's going on, also the ones that are done or still waiting
         readonly Stopwatch renderClock = new Stopwatch();
         double renderClockRead;
         readonly List<string> renderFailed = new List<string>();
@@ -1357,10 +1364,11 @@ namespace AmqTool
         /// <summary>How many jobs render at the same time, set in the render settings</summary>
         public static int JobsAtOnce => Math.Max(1, Math.Min(RenderEstimate.MaxAtOnce, config.conf.WindowProps.JobsAtOnce));
 
-        /// <summary>Renders all unfinished jobs of the list and tells when it's done</summary>
-        private async Task RenderAllJobs()
+        /// <summary>Renders the unfinished ones of these jobs and tells when it's done</summary>
+        private async Task RenderJobs(IEnumerable<AmqJob> jobs)
         {
-            var todo = new Queue<AmqJob>(JobsOBS.Where(x => !x.JobFinished));
+            var todo = new Queue<AmqJob>(jobs.Where(x => !x.JobFinished));
+            renderRun.UnionWith(todo);
             renderProgress = new RenderProgress(todo, config.conf.WindowProps.Use2PassEnc, config.conf.WindowProps.RenderSpeeds);
             renderClock.Restart();
             renderClockRead = 0;
@@ -1431,6 +1439,7 @@ namespace AmqTool
             config.UpdateConfig(); // the learned render speeds
 
             renderProgress = null;
+            renderRun.Clear();
             isProcessing = false;
             RefreshCategories();
             SwitchToMpv();
@@ -1756,7 +1765,7 @@ namespace AmqTool
             }, CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
         }
 
-        /// <summary>Stops all renders. RenderAllJobs() then finishes by itself</summary>
+        /// <summary>Stops all renders. RenderJobs() then finishes by itself</summary>
         private void KillRenders()
         {
             lock (renderLock)
@@ -1832,7 +1841,8 @@ namespace AmqTool
 
         private void UpdateStartButton()
         {
-            CLIPS_START_JOBS.Content = config.conf.WindowProps.Use2PassEnc ? "Start jobs\n(2 pass)" : "Start jobs";
+            int waiting = JobsOBS.Count(x => !x.JobFinished);
+            CLIPS_START_JOBS.Content = (waiting == 0 ? "Start jobs" : $"Start {JobCount(waiting)}") + (config.conf.WindowProps.Use2PassEnc ? "\n(2 pass)" : "");
             RENDER_SETTINGS.Content = JobsAtOnce.ToString();
         }
         #endregion
@@ -2481,14 +2491,6 @@ namespace AmqTool
         #endregion
 
         #region Jobs Related
-        public bool AnyJobsToProcess()
-        {
-            foreach (var job in JobsOBS)
-                if (!job.JobFinished)
-                    return true;
-            return false;
-        }
-
         public void ToggleToConsole()
         {
             Player?.PauseIfPlaying();
@@ -2568,7 +2570,7 @@ namespace AmqTool
         private async void MPV_ADD_JOB_GET_CLIPS_Click(object sender, RoutedEventArgs e)
         {
             var theTime = PROCESS_TIME_T.Text;
-            var category = categories.Selected; // the one that's checked now, measuring the volume below takes a moment
+            var category = categories.Selected; // the one that's selected now, measuring the volume below takes a moment
             try
             {
                 MPV_ADD_JOB_GET_CLIPS.IsEnabled = false;
@@ -2828,17 +2830,21 @@ namespace AmqTool
             RefreshCategories();
         }
 
-        /// <summary>The "4 jobs, 1 waiting" in the headers, and which of them can be deleted</summary>
+        /// <summary>What the headers show ("4 jobs", "Start 2"), which of them can be deleted, how many jobs Start jobs has to do and where Add job puts new ones</summary>
         private void RefreshCategories()
         {
             var rendering = new HashSet<AmqJob>(renderLanes.Where(x => x.Busy).Select(x => x.Job));
             foreach (var c in categories.All)
             {
                 var jobs = JobsIn(c).ToList();
-                int now = jobs.Count(rendering.Contains), waiting = jobs.Count(x => !x.JobFinished && !rendering.Contains(x));
+                int now = jobs.Count(rendering.Contains), waiting = jobs.Count(x => !x.JobFinished && !rendering.Contains(x) && renderRun.Contains(x));
                 c.Count = jobs.Count == 0 ? "empty" : JobCount(jobs.Count) + (now > 0 ? $", {now} rendering" : "") + (waiting > 0 ? $", {waiting} waiting" : "");
-                c.CanDelete = renderProgress == null || (now == 0 && waiting == 0); // the waiting ones are part of the run too
+                c.ToStart = jobs.Count(x => !x.JobFinished && !renderRun.Contains(x));
+                c.CanStart = renderProgress == null;
+                c.CanDelete = renderProgress == null || (now == 0 && waiting == 0 && c.ToStart == 0); // (its jobs are locked too while others render)
             }
+            ADD_JOB_TARGET.Text = categories.Selected == null ? "" : $"\u2192 {categories.Selected.Name}";
+            UpdateStartButton();
         }
 
         private void SetExpanded(JobCategory c, bool expanded)
@@ -2873,11 +2879,11 @@ namespace AmqTool
             JobsOBS.Insert(JobsOBS.Count(x => categories.IndexOf(x) <= place), job);
         }
 
-        /// <summary>A new one that's checked and expanded, or only gives the check mark to the one that has this name already</summary>
-        private JobCategory AddCategory(string name, bool check = true)
+        /// <summary>Makes a new one, or takes the one that has this name already. With select new jobs go into it from now on</summary>
+        private JobCategory AddCategory(string name, bool select = true)
         {
             var c = categories.Add(name);
-            if (check) categories.Select(c);
+            if (select) categories.Select(c);
             RefreshJobRows();
             categories.Save();
             JobsLV.UpdateLayout();
@@ -2934,12 +2940,31 @@ namespace AmqTool
             if (c != null) SetExpanded(c, !c.Expanded);
         }
 
-        private void CategoryCheck_Click(object sender, RoutedEventArgs e)
+        private void CategoryTarget_Click(object sender, RoutedEventArgs e)
         {
             var c = CategoryOf(sender);
-            if (c == null) return;
+            if (c != null) SelectCategory(c);
+        }
+
+        /// <summary>From now on new jobs go into this one</summary>
+        private void SelectCategory(JobCategory c)
+        {
+            if (!categories.All.Contains(c)) return;
             categories.Select(c);
+            RefreshCategories();
             categories.Save();
+        }
+
+        private async void CategoryStart_Click(object sender, RoutedEventArgs e)
+        {
+            e.Handled = true; // the button is inside of the header, which would open or close the category now
+            var c = CategoryOf(sender);
+            if (c != null) await StartCategory(c);
+        }
+
+        private async Task StartCategory(JobCategory c)
+        {
+            if (renderProgress == null && categories.All.Contains(c)) await StartJobs(c);
         }
 
         private void CategoryDelete_Click(object sender, RoutedEventArgs e)
@@ -2980,8 +3005,14 @@ namespace AmqTool
                 return item;
             }
 
+            Image Tick() => new Image { Source = (ImageSource)Application.Current.Resources["CheckIcon"] };
+
             if (row is JobCategory category)
             {
+                var target = Add("New jobs go here", () => SelectCategory(category));
+                if (category.IsSelected) target.Icon = Tick();
+                if (category.ToStart > 0) Add($"Start {JobCount(category.ToStart)}", category.CanStart ? async () => await StartCategory(category) : (Action)null);
+                menu.Items.Add(new Separator());
                 Add("Rename", () => RenameCategory(category));
                 Add("Delete", category.CanDelete ? () => DeleteCategory(category) : (Action)null);
             }
@@ -2992,13 +3023,13 @@ namespace AmqTool
                 {
                     bool here = c == categories.Of(job);
                     var item = Add(c.Name, here ? (Action)null : () => MoveJob(job, c));
-                    if (here) item.Icon = new Image { Source = (ImageSource)Application.Current.Resources["CheckIcon"] };
+                    if (here) item.Icon = Tick();
                 }
                 menu.Items.Add(new Separator());
                 Add("New category...", () =>
                 {
                     var name = CategoryName.Ask(this, categories);
-                    if (name != null) MoveJob(job, AddCategory(name, check: false));
+                    if (name != null) MoveJob(job, AddCategory(name, select: false));
                 });
             }
             return menu;
@@ -3762,6 +3793,7 @@ namespace AmqTool
                 }
 
                 // await UpdateVolumeValuesTextbox(job, file, false);
+                job.__GetVolumeBTN = false; // (back on below)
                 job.maxVolume_meanVolume = await get_volume_data_db_only_video(file);
             }
             catch (Exception ex)

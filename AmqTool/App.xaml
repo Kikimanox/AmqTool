@@ -1104,26 +1104,28 @@
             </Style.Triggers>
         </Style>
 
-        <!--DataContext: a JobCategory. Only one of them has the check mark-->
-        <Style x:Key="CategoryCheck" TargetType="Button">
+        <!--DataContext: a JobCategory. New jobs go into the one where it's green, like the Add job button-->
+        <Style x:Key="CategoryTarget" TargetType="Button">
             <Setter Property="Height" Value="{StaticResource WidthHeight}"></Setter>
             <Setter Property="Width" Value="{StaticResource WidthHeight}"></Setter>
-            <Setter Property="AutomationProperties.Name" Value="Check"/>
+            <Setter Property="AutomationProperties.Name" Value="Put new jobs here"/>
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="Button">
-                        <Border x:Name="Bd" CornerRadius="2" BorderThickness="1" BorderBrush="#777" Background="#1e1e1e">
-                            <Image x:Name="Mark" Margin="3" Source="pack://application:,,,/Assets/Icons/checkmark.png" RenderOptions.BitmapScalingMode="Fant" Visibility="Hidden"/>
+                        <Border x:Name="Bd" CornerRadius="2" BorderThickness="1" BorderBrush="#484848" Background="#232323">
+                            <!--(a list with a plus. No check mark: that looked like "these get rendered")-->
+                            <Path x:Name="Icon" Width="15" Height="11" Stretch="Uniform" Fill="#8a8a8a" Data="M3,16H10V14H3M18,14V10H16V14H12V16H16V20H18V16H22V14M14,6H3V8H14M14,10H3V12H14V10Z"/>
                         </Border>
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsMouseOver" Value="True">
                                 <Setter TargetName="Bd" Property="Background" Value="#4d6b4d"/>
                                 <Setter TargetName="Bd" Property="BorderBrush" Value="LightGreen"/>
+                                <Setter TargetName="Icon" Property="Fill" Value="White"/>
                             </Trigger>
-                            <DataTrigger Binding="{Binding IsChecked}" Value="True">
+                            <DataTrigger Binding="{Binding IsSelected}" Value="True">
                                 <Setter TargetName="Bd" Property="Background" Value="LightGreen"/>
                                 <Setter TargetName="Bd" Property="BorderBrush" Value="LightGreen"/>
-                                <Setter TargetName="Mark" Property="Visibility" Value="Visible"/>
+                                <Setter TargetName="Icon" Property="Fill" Value="#1e1e1e"/>
                             </DataTrigger>
                         </ControlTemplate.Triggers>
                     </ControlTemplate>
@@ -1133,6 +1135,38 @@
                 <Trigger Property="IsMouseOver" Value="True">
                     <Setter Property="Cursor" Value="Hand"/>
                 </Trigger>
+            </Style.Triggers>
+        </Style>
+
+        <!--DataContext: a JobCategory. The Start jobs button in small, only for this category-->
+        <Style x:Key="CategoryStart" TargetType="Button">
+            <Setter Property="Height" Value="17"/>
+            <Setter Property="FontFamily" Value="Segoe UI"/>
+            <Setter Property="FontSize" Value="11"/>
+            <Setter Property="Background" Value="LightSkyBlue"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border Background="{TemplateBinding Background}" CornerRadius="2" Padding="5 0 6 0">
+                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                <Path Data="M0,0 L6.5,4 L0,8 Z" Fill="#1e1e1e" VerticalAlignment="Center" Margin="0 1 4 0"/>
+                                <TextBlock Text="{Binding ToStart, StringFormat=Start {0}}" Foreground="#1e1e1e" VerticalAlignment="Center"/>
+                            </StackPanel>
+                        </Border>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+            <Style.Triggers>
+                <Trigger Property="IsMouseOver" Value="True">
+                    <Setter Property="Cursor" Value="Hand"/>
+                    <Setter Property="Background" Value="#FF5CBDF9"/>
+                </Trigger>
+                <Trigger Property="IsEnabled" Value="False">
+                    <Setter Property="Opacity" Value="0.35"/>
+                </Trigger>
+                <DataTrigger Binding="{Binding ToStart}" Value="0">
+                    <Setter Property="Visibility" Value="Collapsed"/>
+                </DataTrigger>
             </Style.Triggers>
         </Style>
 

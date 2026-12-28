@@ -1,5 +1,6 @@
 ﻿using Mpv.NET.API.Interop;
 using System;
+using System.Diagnostics;
 using System.Threading;
 using System.Threading.Tasks;
 
@@ -82,7 +83,18 @@ namespace Mpv.NET.API
 				{
 					var @event = MpvMarshal.PtrToStructure<MpvEvent>(eventPtr);
 					if (@event.ID != MpvEventID.None)
-						Callback?.Invoke(@event);
+					{
+						// An error in a handler must not end this thread: the player would never hear from mpv again.
+						// Happens when a file is replaced while it's still loading, its events come too late then.
+						try
+						{
+							Callback?.Invoke(@event);
+						}
+						catch (Exception ex)
+						{
+							Trace.WriteLine($"mpv event {@event.ID}: {ex.Message}");
+						}
+					}
 				}
 			}
 		}

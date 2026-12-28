@@ -25,7 +25,7 @@ Desktop tool for making AMQ (Anime Music Quiz) uploads: cut OPs/EDs/inserts out 
 4. **Mkv to Mp4**: convert episodes for Vegas.
 5. **Extract audio**: anything → flac.
 
-The jobs list is sorted into **categories**, for example one per show. **New category** above the list makes one, **Add job** puts new jobs into the one with the green check mark, a click on a category hides or shows its jobs, and the trash can deletes it with its jobs (rendered files stay on your disk). Right click a job to move it to another category, right click a category to rename it.
+The jobs list is sorted into **categories**, for example one per show. **New category** above the list makes one, **Add job** puts new jobs into the green one (click the list button in front of another category's name to change that), a click on a category hides or shows its jobs, and the trash can deletes it with its jobs (rendered files stay on your disk). **Start jobs** renders everything that isn't rendered yet, in all categories. The small start button in a category does only that one. Right click a job to move it to another category, right click a category to rename it.
 
 Uploads go to litterbox and its links only last 72 hours. When you copy a link that has expired, AmqTool tells you and removes it, so you can just upload again.
 
@@ -39,7 +39,7 @@ Scripts can add jobs, also while AmqTool is open: put a `.json` file into the fo
 { "Category": "Some Show", "Select": true, "Jobs": [ ... ] }
 ```
 
-`Jobs` are rows like in `jobs.json`. The category gets made if it doesn't exist, `Select` gives it the check mark. A job with the same out name and start time as one in the list is skipped.
+`Jobs` are rows like in `jobs.json`. The category gets made if it doesn't exist, with `Select` new jobs from **Add job** go into it too from then on. A job with the same out name and start time as one in the list is skipped.
 
 ## Making a release
 

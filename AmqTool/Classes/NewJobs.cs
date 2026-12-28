@@ -14,9 +14,9 @@ namespace AmqTool
     /// </summary>
     public class NewJobs
     {
-        /// <summary>Gets made if it doesn't exist. Without a name the jobs go into the checked one</summary>
+        /// <summary>Gets made if it doesn't exist. Without a name the jobs go where Add job puts them</summary>
         public string Category { get; set; }
-        /// <summary>Give that category the check mark</summary>
+        /// <summary>Add job puts new jobs into that category too from now on</summary>
         public bool Select { get; set; }
         public List<AmqJob> Jobs { get; set; }
 

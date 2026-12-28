@@ -13,8 +13,14 @@ namespace Mpv.Net.Wpf
                 return;
 
             IsLocked = true;
-            Dispatcher.Invoke(action);
-            IsLocked = false;
+            try
+            {
+                Dispatcher.Invoke(action);
+            }
+            finally
+            {
+                IsLocked = false;
+            }
         }
     }
 }

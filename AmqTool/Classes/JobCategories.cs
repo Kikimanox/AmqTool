@@ -19,17 +19,23 @@ namespace AmqTool
 
         private string name = "";
         private bool expanded = true;
-        private bool isChecked;
+        private bool isSelected;
         private string count = "";
+        private int toStart;
+        private bool canStart = true;
         private bool canDelete = true;
 
         public string Name { get => name; set { name = value; Changed(); } }
         public bool Expanded { get => expanded; set { expanded = value; Changed(); } }
 
-        /// <summary>The one with the check mark, new jobs go into it. Only JobCategories sets it</summary>
-        [JsonIgnore] public bool IsChecked { get => isChecked; set { isChecked = value; Changed(); } }
-        /// <summary>"4 jobs, 1 waiting"</summary>
+        /// <summary>The one new jobs go into. Only JobCategories sets it</summary>
+        [JsonIgnore] public bool IsSelected { get => isSelected; set { isSelected = value; Changed(); } }
+        /// <summary>"4 jobs", while they're rendering "4 jobs, 1 rendering, 2 waiting"</summary>
         [JsonIgnore] public string Count { get => count; set { if (count == value) return; count = value; Changed(); } }
+        /// <summary>How many of its jobs are neither rendered nor part of the run that's going on. Its small start button shows this</summary>
+        [JsonIgnore] public int ToStart { get => toStart; set { if (toStart == value) return; toStart = value; Changed(); } }
+        /// <summary>false while anything is rendering</summary>
+        [JsonIgnore] public bool CanStart { get => canStart; set { if (canStart == value) return; canStart = value; Changed(); } }
         /// <summary>false while its jobs are rendering</summary>
         [JsonIgnore] public bool CanDelete { get => canDelete; set { if (canDelete == value) return; canDelete = value; Changed(); } }
 
@@ -37,7 +43,7 @@ namespace AmqTool
     }
 
     /// <summary>
-    /// All categories in the order they're shown, and which one is checked. Saved in job_categories.json next to jobs.json:
+    /// All categories in the order they're shown, and which one new jobs go into. Saved in job_categories.json next to jobs.json:
     /// {"Selected": "Some Show", "Categories": [{"Name": "Some Show", "Expanded": true}]}
     /// Scripts write that file too (while AmqTool is closed), so keep the names. A name exists only once, no matter how it's capitalized.
     /// </summary>
@@ -59,7 +65,7 @@ namespace AmqTool
 
         public IReadOnlyList<JobCategory> All => all;
 
-        /// <summary>The checked one. There always is one, except when there are no categories</summary>
+        /// <summary>The one new jobs go into. There always is one, except when there are no categories</summary>
         public JobCategory Selected { get; private set; }
 
         /// <summary>
@@ -123,11 +129,11 @@ namespace AmqTool
             return c;
         }
 
-        /// <summary>Gives it the check mark</summary>
+        /// <summary>From now on new jobs go into this one</summary>
         public void Select(JobCategory category)
         {
             Selected = category;
-            foreach (var c in all) c.IsChecked = c == category;
+            foreach (var c in all) c.IsSelected = c == category;
         }
 
         public void Remove(JobCategory category)

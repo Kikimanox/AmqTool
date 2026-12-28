@@ -34,6 +34,13 @@ namespace AmqTool
 
         void OnDispatcherUnhandledException(object sender, System.Windows.Threading.DispatcherUnhandledExceptionEventArgs e)
         {
+            // Something was still running when the window got closed, a volume check for example. A message about that would only keep the app open
+            if (AmqTool.MainWindow.window_closing)
+            {
+                e.Handled = true;
+                return;
+            }
+
             var now = DateTime.Now;
             errorsInARow = (now - lastErrorAt).TotalSeconds < 10 ? errorsInARow + 1 : 1;
             lastErrorAt = now;
