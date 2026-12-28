@@ -3581,6 +3581,8 @@ namespace AmqTool
         // One litterbox upload at a time (single clicks and "Upload all" queue up here)
         private readonly SemaphoreSlim uploadLock = new SemaphoreSlim(1, 1);
         private bool uploadAllRunning;
+        private AmqJob uploadAllJob; // the one it's at
+        private string uploadAllText;
 
         private async void JobsBTN_Upload_Click(object sender, RoutedEventArgs e)
         {
@@ -3602,6 +3604,8 @@ namespace AmqTool
             var error = await UploadJobFilesAsync(job);
             if (error != null)
                 ShowUploadFailed(error, "Litterbox upload failed");
+            else
+                SetStatusBarText($"Uploaded {job.OutFileName} to litterbox. Click its upload button to copy the links.", SB.left);
         }
 
         static bool NeedsUploading(string renderedFile, string link) => !string.IsNullOrEmpty(renderedFile) && string.IsNullOrEmpty(link);
@@ -3667,12 +3671,17 @@ namespace AmqTool
                 {
                     var files = new[] { job.Rendered720File, job.Rendered480File, job.RenderedMP3File };
                     var links = new[] { job.CatboxLink720, job.CatboxLink480, job.CatboxLinkMP3 };
+                    long before = 0; // of the files that are done already
+                    job.UploadProgress.Start(files.Where((f, i) => NeedsUploading(f, links[i]) && File.Exists(f)).Sum(f => new FileInfo(f).Length));
+                    ShowUploadProgress(job, 0);
                     for (int i = 0; i < files.Length; i++)
                     {
                         if (!NeedsUploading(files[i], links[i])) continue;
                         if (!File.Exists(files[i])) return $"This file does not exist anymore:\n{files[i]}";
 
-                        var (ok, text) = await Litterbox.UploadAsync(files[i]);
+                        long done = before;
+                        before += new FileInfo(files[i]).Length;
+                        var (ok, text) = await Litterbox.UploadAsync(files[i], new Progress<long>(sent => ShowUploadProgress(job, done + sent)));
                         if (!ok) return $"{text}\n\nFailed to upload: {files[i]}";
 
                         if (i == 0) { job.CatboxLink720 = text; job.__CatboxLink720 = true; }
@@ -3693,9 +3702,19 @@ namespace AmqTool
             }
             finally
             {
+                job.UploadProgress.Stop();
                 SetJobUploading(job, false);
                 UpdateJobsJsonFile();
             }
+        }
+
+        /// <summary>On the job's button, in the status bar and on the upload all button if that started it</summary>
+        private void ShowUploadProgress(AmqJob job, long sent)
+        {
+            if (!job.UploadProgress.Active) return;
+            job.UploadProgress.Report(sent);
+            SetStatusBarText($"Uploading {job.OutFileName} to litterbox: {job.UploadProgress.Details}", SB.left);
+            if (job == uploadAllJob) UPLOAD_ALL_JOBS.Content = $"{uploadAllText} ({job.UploadProgress.Text})";
         }
 
         private void ShowUploadFailed(string reason, string title)
@@ -3736,7 +3755,9 @@ namespace AmqTool
                 for (int k = 0; k < todo.Count; k++)
                 {
                     var job = todo[k];
-                    UPLOAD_ALL_JOBS.Content = $"Uploading {k + 1}/{todo.Count}...";
+                    uploadAllJob = job;
+                    uploadAllText = $"Uploading {k + 1}/{todo.Count}";
+                    UPLOAD_ALL_JOBS.Content = uploadAllText;
                     if (!JobsOBS.Contains(job)) { job.__Uploading = false; continue; } // removed from the list meanwhile
 
                     var error = await UploadJobFilesAsync(job);
@@ -3754,6 +3775,7 @@ namespace AmqTool
             }
             finally
             {
+                uploadAllJob = null;
                 UPLOAD_ALL_JOBS.Content = originalContent;
                 UPLOAD_ALL_JOBS.IsEnabled = true;
                 uploadAllRunning = false;

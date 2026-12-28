@@ -952,25 +952,33 @@
             </Style.Triggers>
         </Style>
 
+        <!--Fills up from the bottom with the percentage on it, just the icon while it waits for its turn. DataContext: a job with an UploadProgress-->
         <Style x:Key="JobsBTN_Uploading" TargetType="Button">
             <Setter Property="Height" Value="{StaticResource WidthHeight}"></Setter>
             <Setter Property="Width" Value="{StaticResource WidthHeight}"></Setter>
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="Button">
-                        <Border CornerRadius="2">
-                            <Image Margin="0" Source="pack://application:,,,/Assets/Icons/progress-upload.png"/>
-                            <Border.Style>
-                                <Style TargetType="{x:Type Border}">
-                                    <Setter Property="Background" Value="#f5e218"/>
-                                    <Style.Triggers>
-                                        <Trigger Property="Border.IsMouseOver" Value="True">
-                                            <Setter Property="Border.Background" Value="#f5e218" />
-                                        </Trigger>
-                                    </Style.Triggers>
-                                </Style>
-                            </Border.Style>
-                        </Border>
+                        <Grid>
+                            <Border x:Name="Empty" CornerRadius="2" Background="#f5e218"/>
+                            <Border x:Name="Filled" CornerRadius="2" Background="#f5e218" RenderTransformOrigin="0.5,1" Visibility="Collapsed">
+                                <Border.RenderTransform>
+                                    <ScaleTransform ScaleY="{Binding UploadProgress.Fraction}"/>
+                                </Border.RenderTransform>
+                            </Border>
+                            <Image x:Name="Icon" Margin="0" Source="pack://application:,,,/Assets/Icons/progress-upload.png"/>
+                            <Viewbox x:Name="Percent" StretchDirection="DownOnly" Margin="1 0 1 0" Visibility="Collapsed">
+                                <TextBlock Text="{Binding UploadProgress.Text}" FontFamily="Segoe UI" FontSize="10" FontWeight="Bold" Foreground="#000"/>
+                            </Viewbox>
+                        </Grid>
+                        <ControlTemplate.Triggers>
+                            <DataTrigger Binding="{Binding UploadProgress.Active}" Value="True">
+                                <Setter TargetName="Empty" Property="Background" Value="#98903f"/>
+                                <Setter TargetName="Filled" Property="Visibility" Value="Visible"/>
+                                <Setter TargetName="Icon" Property="Visibility" Value="Collapsed"/>
+                                <Setter TargetName="Percent" Property="Visibility" Value="Visible"/>
+                            </DataTrigger>
+                        </ControlTemplate.Triggers>
                     </ControlTemplate>
                 </Setter.Value>
             </Setter>
@@ -984,6 +992,9 @@
                 <Trigger Property="IsEnabled" Value="False">
                     <Setter Property="Opacity" Value="0.5"/>
                 </Trigger>
+                <DataTrigger Binding="{Binding UploadProgress.Active}" Value="True">
+                    <Setter Property="Opacity" Value="1"/>
+                </DataTrigger>
             </Style.Triggers>
         </Style>
 

@@ -107,6 +107,7 @@
     <Compile Include="Classes\RenderLane.cs" />
     <Compile Include="Classes\RenderProgress.cs" />
     <Compile Include="Classes\Updater.cs" />
+    <Compile Include="Classes\UploadProgress.cs" />
     <Compile Include="Classes\VolumeJob.cs" />
     <Compile Include="IInputStream.cs" />
     <Compile Include="UserControls\VolumeJobs.xaml.cs">

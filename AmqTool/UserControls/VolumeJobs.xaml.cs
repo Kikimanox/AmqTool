@@ -523,7 +523,14 @@ namespace AmqTool.UserControls
             }
 
             job.__UploadToCatboxAllBTN = false;
+            job.__Uploading = true;
             btn.Style = Application.Current.Resources["JobsBTN_Uploading"] as Style;
+            var progress = new Progress<long>(sent => // (made here, so it reports to the UI thread)
+            {
+                if (!job.UploadProgress.Active) return;
+                job.UploadProgress.Report(sent);
+                SetStatusBar?.Invoke(null, $"Uploading {job.Title} to litterbox: {job.UploadProgress.Details}", true);
+            });
             await Task.Run(async () => { while (!only_one_upl2) await Task.Delay(400); });
             await Task.Run(async () =>
             {
@@ -532,14 +539,17 @@ namespace AmqTool.UserControls
                     only_one_upl2 = false;
                     await Task.Delay(300);
 
-                    var (ok, text) = await Litterbox.UploadAsync(job.SavedFilePathEdited);
+                    Dispatcher.Invoke(() => job.UploadProgress.Start(File.Exists(job.SavedFilePathEdited) ? new FileInfo(job.SavedFilePathEdited).Length : 0));
+                    var (ok, text) = await Litterbox.UploadAsync(job.SavedFilePathEdited, progress);
                     if (ok)
                     {
                         job.CatboxLinkNEW = text;
                         Dispatcher.Invoke(() => UpdateJobsJsonFile());
+                        SetStatusBar?.Invoke(null, $"Uploaded {job.Title} to litterbox. Click its upload button to copy the link.", true);
                     }
                     else
                     {
+                        SetStatusBar?.Invoke(null, $"Litterbox upload failed: {text.Split('\n')[0]}", true);
                         MessageBox.Show($"{text}\n\nFailed to upload: {job.SavedFilePathEdited}", "Litterbox upload failed", MessageBoxButton.OK, MessageBoxImage.Error);
                         job.__UploadToCatboxAllBTN = true;
                     }
@@ -554,6 +564,8 @@ namespace AmqTool.UserControls
                 finally
                 {
                     only_one_upl2 = true;
+                    job.__Uploading = false;
+                    Dispatcher.Invoke(() => job.UploadProgress.Stop());
                     Dispatcher.Invoke(() => UpdateJobsJsonFile());
                     Dispatcher.Invoke(() => { btn.Style = Application.Current.Resources["JobsBTN_Upload"] as Style; });
                 }
@@ -593,6 +605,11 @@ namespace AmqTool.UserControls
         {
             var btn = sender as Button;
             var job = VolumeJobsOBS[MyIdxById(MyID(sender as Button))];
+            if (job.__Uploading)
+            {
+                btn.Style = Application.Current.Resources["JobsBTN_Uploading"] as Style; // scrolled back into view
+                return;
+            }
             if (!string.IsNullOrEmpty(job.CatboxLinkNEW))
             {
                 job.__UploadToCatboxAllBTN = true;

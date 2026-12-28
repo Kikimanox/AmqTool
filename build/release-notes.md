@@ -1,4 +1,4 @@
-### What's new in 0.17.0
-- **Finished jobs can be previewed and uploaded while others are still rendering.** The green eye (or the 720 / 480 / mp3 text), the upload button and the copy link buttons work as soon as a job is done, also for jobs that were finished before. Changing the volume, editing, duplicating and removing jobs still waits until everything is done
-- The preview plays in the app. The render tabs stay above the player, click one to get back to its output (this pauses the video)
-- Fixed: opening a video from the File menu while jobs were rendering showed an error and could mix up get clips and process mode. A video dropped into the window while rendering played without being shown
+### What's new in 0.18.0
+- **Upload progress**: the yellow upload button fills up and shows the percentage while it uploads to litterbox, in the jobs list and in volume mode. The status bar at the bottom shows how many MB are sent, the speed and the time left, and *Upload all* shows how far the current job is
+- Files are sent straight from the disk instead of being loaded into memory first, and a slow upload isn't cut off after 10 minutes anymore as long as it keeps moving
+- Litterbox's error pages can contain your IP address. The error popup leaves it out now, so a screenshot of it is safe to share

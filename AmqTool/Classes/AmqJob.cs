@@ -474,6 +474,7 @@ namespace AmqTool
         public bool __UploadToCatboxAllBTN { get => uploadToCatboxAllBTN; set { uploadToCatboxAllBTN = value; Changed(); } }
         // Queued for or in the middle of a litterbox upload (yellow upload button). Not saved: after a restart nothing is uploading
         [JsonIgnore] public bool __Uploading { get; set; }
+        [JsonIgnore] public UploadProgress UploadProgress { get; } = new UploadProgress();
 
 
         //// Other properties

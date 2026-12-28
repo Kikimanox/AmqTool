@@ -1,4 +1,5 @@
-﻿using System;
+﻿using Newtonsoft.Json;
+using System;
 using System.Collections.Generic;
 using System.ComponentModel;
 using System.Linq;
@@ -59,6 +60,10 @@ namespace AmqTool
         public string Title { get => title; set { title = value; Changed(); } }
         public string Title_for_tooltip { get => title_for_tooltip; set { title_for_tooltip = value; Changed(); } }
         public string UplBtnStyle { get => uplBtnStyle; set { uplBtnStyle = value; Changed(); } }
+
+        // Not saved: after a restart nothing is uploading
+        [JsonIgnore] public bool __Uploading { get; set; }
+        [JsonIgnore] public UploadProgress UploadProgress { get; } = new UploadProgress();
 
 
 
