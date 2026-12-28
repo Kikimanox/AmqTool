@@ -32,7 +32,7 @@ namespace AmqTool
     public class AboveChbxRenderStatus
     {
         public AboveChbxRenderStatus() { }
-        // Frozen brushes can be used from any thread: the jobs run in the background, the list draws them on the UI thread.
+        // Frozen brushes can be used from any thread.
         // IsFrozen is also how SetColorsToFailed tells a final status from a job that has not been rendered yet.
         private static Brush Frozen(string hex)
         {
@@ -103,6 +103,7 @@ namespace AmqTool
         private string maxVolume_meanVolume1 = "(Max | Mean)";
         private string showTitleToolTip;
         private string renderingNow = null;
+        private Brush renderingBrush = null;
         private Brush aboveChkbx3;
         private Brush aboveChkbx4;
         private Brush aboveChkbx7;
@@ -400,6 +401,8 @@ namespace AmqTool
         /// <summary>"720"/"480"/"mp3" while that part of this job is being rendered, otherwise null. Highlights the job in the list.</summary>
         [JsonIgnore] public string RenderingNow { get => renderingNow; set { renderingNow = value; Changed(); Changed(nameof(__IsRendering)); } }
         [JsonIgnore] public bool __IsRendering => RenderingNow != null;
+        /// <summary>The colour of the tab it's rendering in</summary>
+        [JsonIgnore] public Brush RenderingBrush { get => renderingBrush; set { renderingBrush = value; Changed(); } }
 
         //// Bindings
         public int Id { get; set; }

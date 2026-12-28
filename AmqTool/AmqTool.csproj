@@ -103,6 +103,9 @@
     <Compile Include="Classes\Litterbox.cs" />
     <Compile Include="Classes\MyLocker.cs" />
     <Compile Include="Classes\OldInstallImport.cs" />
+    <Compile Include="Classes\RenderEstimate.cs" />
+    <Compile Include="Classes\RenderLane.cs" />
+    <Compile Include="Classes\RenderProgress.cs" />
     <Compile Include="Classes\Updater.cs" />
     <Compile Include="Classes\VolumeJob.cs" />
     <Compile Include="IInputStream.cs" />
@@ -123,6 +126,9 @@
     </Compile>
     <Compile Include="Windows\MultiInputWindow.xaml.cs">
       <DependentUpon>MultiInputWindow.xaml</DependentUpon>
+    </Compile>
+    <Compile Include="Windows\RenderSettings.xaml.cs">
+      <DependentUpon>RenderSettings.xaml</DependentUpon>
     </Compile>
     <Page Include="MainWindow.xaml">
       <Generator>MSBuild:Compile</Generator>
@@ -154,6 +160,10 @@
       <Generator>MSBuild:Compile</Generator>
     </Page>
     <Page Include="Windows\KeybindSettings.xaml">
+      <SubType>Designer</SubType>
+      <Generator>MSBuild:Compile</Generator>
+    </Page>
+    <Page Include="Windows\RenderSettings.xaml">
       <SubType>Designer</SubType>
       <Generator>MSBuild:Compile</Generator>
     </Page>

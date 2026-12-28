@@ -53,6 +53,7 @@
                     <MenuItem Name="_Show_out_subfolder" Header="_Show output sub-folder field on jobs" ToolTip="Shows the 'outFileSubDirectory' box on every job (renders go into that sub-folder of the default output path)" Click="MenuItem_Click"/>
                     <Separator/>
                     <MenuItem Name="_AllSettings_MI" Header="_ffmpeg settings" Click="MenuItem_Click"/>
+                    <MenuItem Name="_Render_Settings_MI" Header="_Render settings (jobs at once)" ToolTip="How many jobs render at the same time, with time estimates and what's recommended for this PC" Click="MenuItem_Click"/>
                 </MenuItem>
                 <MenuItem Header="_View">
                     <!--<MenuItem Header="_Toggle dark theme" Click="MenuItem_Click"></MenuItem>
@@ -161,15 +162,22 @@
                     </Grid>
                     <!--CONSOLE GRID-->
                     <Grid x:Name="_CONSOLE_GRID" Visibility="Hidden">
-                        <RichTextBox x:Name="outputBox"
-                                     Background="#002b36"
-                                     Foreground="#eee8d5"
-                                     FontFamily="Consolas"
-                                     FontSize="14"                                     
-                                     ScrollViewer.CanContentScroll="False"
-                                     VerticalScrollBarVisibility="Auto" 
-                                     HorizontalScrollBarVisibility="Auto" 
-                                     IsReadOnly="True">
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto"/>
+                            <RowDefinition/>
+                        </Grid.RowDefinitions>
+                        <!--Rendering: one tab (RenderLane) per job at once, in the colour of the job's border in the list. Their outputs go into RenderOutputs-->
+                        <ListBox x:Name="RenderTabs" Grid.Row="0" Visibility="Collapsed" Background="Transparent" BorderThickness="0" Padding="0"
+                                 ScrollViewer.HorizontalScrollBarVisibility="Disabled" ItemContainerStyle="{StaticResource RenderTab}" SelectionChanged="RenderTabs_SelectionChanged">
+                            <ListBox.ItemsPanel>
+                                <ItemsPanelTemplate>
+                                    <UniformGrid Rows="1"/>
+                                </ItemsPanelTemplate>
+                            </ListBox.ItemsPanel>
+                        </ListBox>
+                        <Grid x:Name="RenderOutputs" Grid.Row="1" Visibility="Collapsed"/>
+                        <!--Everything else (volume details)-->
+                        <RichTextBox x:Name="outputBox" Grid.Row="1" Style="{StaticResource ConsoleBox}">
                             <FlowDocument/>
                         </RichTextBox>
                     </Grid>
@@ -235,7 +243,7 @@
                         <vj:VolumeJobs x:Name="VolumeJobs" Visibility="Collapsed"></vj:VolumeJobs>
                         <!--REGULAR JOBS-->
                         <ListBox VirtualizingStackPanel.ScrollUnit ="Pixel" x:Name="JobsLV" ItemsSource="{Binding JobsOBS}" Style="{StaticResource ListBoxJobs}" ScrollViewer.VerticalScrollBarVisibility="Auto" ScrollViewer.HorizontalScrollBarVisibility="Disabled" ScrollViewer.CanContentScroll="True">
-                            <!--The job that's rendering right now gets a blue border (always there, just transparent, so nothing moves) and its 720/480/mp3 text turns blue-->
+                            <!--The job that's rendering right now gets a border in the colour of its tab (always there, just transparent, so nothing moves), and so does its 720/480/mp3 text-->
                             <ListBox.ItemContainerStyle>
                                 <Style TargetType="{x:Type ListBoxItem}" BasedOn="{StaticResource {x:Type ListBoxItem}}">
                                     <Setter Property="BorderBrush" Value="Transparent"/>
@@ -243,7 +251,7 @@
                                     <Setter Property="Padding" Value="1,0,0,0"/>
                                     <Style.Triggers>
                                         <DataTrigger Binding="{Binding __IsRendering}" Value="True">
-                                            <Setter Property="BorderBrush" Value="#00a6ff"/>
+                                            <Setter Property="BorderBrush" Value="{Binding RenderingBrush}"/>
                                         </DataTrigger>
                                     </Style.Triggers>
                                 </Style>
@@ -270,7 +278,7 @@
                                                                 <Setter Property="Foreground" Value="{Binding AboveChkbx7}"/>
                                                                 <Style.Triggers>
                                                                     <DataTrigger Binding="{Binding RenderingNow}" Value="720">
-                                                                        <Setter Property="Foreground" Value="#00a6ff"/>
+                                                                        <Setter Property="Foreground" Value="{Binding RenderingBrush}"/>
                                                                     </DataTrigger>
                                                                 </Style.Triggers>
                                                             </Style>
@@ -282,7 +290,7 @@
                                                                 <Setter Property="Foreground" Value="{Binding AboveChkbx4}"/>
                                                                 <Style.Triggers>
                                                                     <DataTrigger Binding="{Binding RenderingNow}" Value="480">
-                                                                        <Setter Property="Foreground" Value="#00a6ff"/>
+                                                                        <Setter Property="Foreground" Value="{Binding RenderingBrush}"/>
                                                                     </DataTrigger>
                                                                 </Style.Triggers>
                                                             </Style>
@@ -294,7 +302,7 @@
                                                                 <Setter Property="Foreground" Value="{Binding AboveChkbx3}"/>
                                                                 <Style.Triggers>
                                                                     <DataTrigger Binding="{Binding RenderingNow}" Value="mp3">
-                                                                        <Setter Property="Foreground" Value="#00a6ff"/>
+                                                                        <Setter Property="Foreground" Value="{Binding RenderingBrush}"/>
                                                                     </DataTrigger>
                                                                 </Style.Triggers>
                                                             </Style>
@@ -346,14 +354,24 @@
 
                     <!--Get clips Bottom Right [STARE JOBS BTN]-->
                     <StackPanel Orientation="Vertical" x:Name="BR_JobsRelated_" Grid.Row="1" Grid.Column="1" Visibility="Visible">
-                        <Button x:Name="CLIPS_START_JOBS" Style="{StaticResource StartJobsButton}" Content="Start jobs" Margin="0 10 0 0" Click="MPV_Btn_Click" Visibility="Collapsed"/>
-                        <Button x:Name="STOP_JOBS" Style="{StaticResource StopJobsButton}" Visibility="Collapsed" Content="Stop jobs" Margin="0 10 0 0" Click="MPV_Btn_Click"/>
+                        <!--Start/Stop stay in the middle, the square is next to them-->
+                        <Grid Margin="0 10 0 0">
+                            <Button x:Name="CLIPS_START_JOBS" Style="{StaticResource StartJobsButton}" Content="Start jobs" Click="MPV_Btn_Click" Visibility="Collapsed"/>
+                            <Button x:Name="STOP_JOBS" Style="{StaticResource StopJobsButton}" Visibility="Collapsed" Content="Stop jobs" Click="MPV_Btn_Click"/>
+                            <Button x:Name="RENDER_SETTINGS" Style="{StaticResource RenderSettingsBtn}" Visibility="Collapsed" Content="1" HorizontalAlignment="Right" Margin="0 0 10 0" Click="RenderSettings_Click"
+                                    ToolTip="How many jobs render at the same time. Click to change it (also while rendering) and to see how long your list takes with 1, 2, 3... at once and what's recommended for this PC."/>
+                        </Grid>
                         <Button x:Name="CLEAR_ALL_JOBS" Style="{StaticResource ClearAllJobsBtn}" Content="Clear jobs list" Margin="0 2 0 0" Click="MPV_Btn_Click" Visibility="Visible"/>
                         <Button x:Name="UPLOAD_ALL_JOBS" Style="{StaticResource UploadAllJobsBtn}" Content="Upload all (not uploaded) to litterbox" Margin="0 2 0 0" Click="MPV_Btn_Click" Visibility="Visible"
                                 ToolTip="Upload all (not uploaded) jobs to litterbox, one after the other. Jobs that are uploaded already or are uploading right now are skipped. If one upload fails (e.g. litterbox is down) the rest is not tried and a popup tells you why."/>
                         <Button x:Name="MULTI_INPUT_VOLUME" Style="{StaticResource MultiInputBtnJobs}" Content="Multi input" Margin="0 2 0 0" Click="MPV_Btn_Click" Visibility="Visible"/>
-                        <Grid x:Name="PROG_BAR_JOBS_GRID" Visibility="Collapsed" Margin="0 2 0 0">
-                            <ProgressBar Value="{Binding ProgBar_Jobs_Val}" Style="{StaticResource ProgBarJobs}" Name="PROG_BAR_JOBS"/>
+                        <Grid x:Name="PROG_BAR_JOBS_GRID" Visibility="Collapsed" Margin="0 5 0 0">
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto"/>
+                                <RowDefinition Height="Auto"/>
+                            </Grid.RowDefinitions>
+                            <TextBlock x:Name="RENDER_INFO" Grid.Row="1" FontFamily="Segoe UI" FontSize="12" Foreground="#ddd" HorizontalAlignment="Center" Margin="0 2 0 0" ToolTip="All jobs together. The time is an estimate, it gets better the further it is"/>
+                            <ProgressBar Value="{Binding ProgBar_Jobs_Val}" Style="{StaticResource ProgBarJobs}" Width="220" Height="20" Name="PROG_BAR_JOBS"/>
                             <TextBlock Style="{StaticResource ModeInfo}" Foreground="White" FontWeight="Normal" FontSize="14" Margin="0" Text="{Binding ElementName=PROG_BAR_JOBS, Path=Value, StringFormat={}{0:0}%}"   HorizontalAlignment="Center" VerticalAlignment="Center"/>
                         </Grid>
                     </StackPanel>

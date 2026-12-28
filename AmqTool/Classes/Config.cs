@@ -276,6 +276,13 @@ namespace AmqTool
 
         [JsonProperty("Check_for_updates_on_startup")]
         public bool CheckForUpdatesOnStartup { get; set; } = true;
+
+        [JsonProperty("Jobs_at_once")]
+        public int JobsAtOnce { get; set; } = 1;
+
+        // How long this PC really took per second of video ("2pass_720": 7.1, ...), for the time estimates. See RenderEstimate
+        [JsonProperty("Render_speeds")]
+        public Dictionary<string, double> RenderSpeeds { get; set; } = new Dictionary<string, double>();
     }
 
     public partial class ConfigDef

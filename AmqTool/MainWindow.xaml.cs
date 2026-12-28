@@ -34,6 +34,7 @@ using System.Net.Http.Headers;
 using System.Globalization;
 using System.Diagnostics.Contracts;
 using System.Windows.Shell;
+using System.Windows.Threading;
 
 namespace AmqTool
 {
@@ -55,7 +56,6 @@ namespace AmqTool
         public static State state = new State();
         public static State previousState = new State();
         //public Process process = new Process();
-        public Process process2 = null; // the ffmpeg of the job that's rendering right now
         public static List<Process> processList = new List<Process>();
         static readonly object processListLock = new object(); // RunCommandAndGetOutput runs on several threads at once
         public static List<Dictionary<string, Tuple<Key, string>>> SetKeybinds = new List<Dictionary<string, Tuple<Key, string>>>();
@@ -147,6 +147,7 @@ namespace AmqTool
             if (!File.Exists("jobs.json")) File.Create("jobs.json").Close();
             JobsOBS = JsonConvert.DeserializeObject<ObservableCollection<AmqJob>>(File.ReadAllText("jobs.json")) ?? new ObservableCollection<AmqJob>();
             JobsLV.ItemsSource = JobsOBS;
+            RenderTabs.ItemsSource = renderLanes;
             foreach (var j in JobsOBS)
                 j.EnableBasics();
             ReCheckJobs();
@@ -196,7 +197,7 @@ namespace AmqTool
             ToggleOnTextBoxClearing(updateConfFile: false);
             ToggleOutSubfolderField(updateConfFile: false);
 
-            CLIPS_START_JOBS.Content = config.conf.WindowProps.Use2PassEnc ? "Start jobs\n(2 pass)" : "Start jobs";
+            UpdateStartButton();
             CheckForUpdatesInBackground();
 
             //_AdvCbx.ItemsSource = advExtensions;
@@ -209,9 +210,7 @@ namespace AmqTool
             window_closing = true;
             try
             {
-                try { process2?.Kill(); } catch {; } // may have just exited; the ones below still need killing
-                process2?.Dispose();
-                isProcessing = false;
+                KillRenders();
                 lock (processListLock)
                 {
                     processList = processList.Where(x => x != null).ToList();
@@ -678,6 +677,7 @@ namespace AmqTool
                 JobsLV.Visibility = Visibility.Collapsed;
                 BR_JobsRelated_.Visibility = Visibility.Visible;
                 CLIPS_START_JOBS.Visibility = Visibility.Collapsed;
+                RENDER_SETTINGS.Visibility = Visibility.Collapsed;
                 CLEAR_ALL_JOBS.Visibility = Visibility.Visible;
                 UPLOAD_ALL_JOBS.Visibility = Visibility.Collapsed; // volume jobs have their own upload buttons
 
@@ -688,6 +688,7 @@ namespace AmqTool
                 VolumeJobs.Visibility = Visibility.Collapsed;
                 JobsLV.Visibility = Visibility.Visible;
                 CLIPS_START_JOBS.Visibility = Visibility.Visible;
+                RENDER_SETTINGS.Visibility = Visibility.Visible;
                 UPLOAD_ALL_JOBS.Visibility = isOnConsole ? Visibility.Collapsed : Visibility.Visible;
 
                 MULTI_INPUT_VOLUME.Visibility = Visibility.Collapsed;
@@ -819,9 +820,10 @@ namespace AmqTool
                     // nothing here for now
                 }
                 config.UpdateConfig(); // so that the 1/2 pass boolean gets updated
-                CLIPS_START_JOBS.Content = config.conf.WindowProps.Use2PassEnc ? "Start jobs\n(2 pass)" : "Start jobs";
+                UpdateStartButton();
                 return;
             }
+            if (menuItem.Header.ToString() == "_Render settings (jobs at once)") OpenRenderSettings();
 
             // Help
             if (menuItem.Header.ToString() == "_About") new About().ShowDialog();
@@ -1221,10 +1223,9 @@ namespace AmqTool
             if (btn.Name == "STOP_JOBS")
             {
                 if (MessageBox.Show(Application.Current.MainWindow, "Are you sure?", "Cancel all jobs", MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes) return;
-                try { process2?.Kill(); } catch { } // between two ffmpeg runs there's nothing (left) to kill
-                isProcessing = false; // force stop the jobs loop
+                KillRenders();
                 // MessageBox.Show(Application.Current.MainWindow, "Jobs stopped.", "", MessageBoxButton.OK, MessageBoxImage.Information);
-                // SwitchToMpv(); No need to do this here because it will be done in if (btn.Name == "CLIPS_START_JOBS") anyway
+                // SwitchToMpv(); No need to do this here because RenderAllJobs() does it once everything has stopped
                 return;
             }
 
@@ -1290,6 +1291,7 @@ namespace AmqTool
                 BackupJobsJsonFile(t);
 
                 List<string> test = new List<string>();
+                var outFiles = new HashSet<string>(StringComparer.OrdinalIgnoreCase); // several render at once, two must never write the same file
                 foreach (var j in JobsOBS)
                 {
                     if (j.JobFinished) continue;
@@ -1299,7 +1301,8 @@ namespace AmqTool
                     {
                         // This isgnores the subdirectory setting
                         var aa = j.BuildFinalOutName(q, 0, true);
-                        if (test.IndexOf(aa) >= 0 && q != "mp3")
+                        // Only what's ticked gets written. (Process mode renders lose the TMP-- in the end)
+                        if (RenderEstimate.Qualities(j).Contains(q) && !outFiles.Add(aa.Replace("TMP--", "")) && q != "mp3")
                         {
                             isOK = false;
                             j.DisableJob();
@@ -1324,280 +1327,499 @@ namespace AmqTool
                 LogWhichTimestampWhatWasDone(t, string.Join("\n", test));
                 test.Clear();
 
-                ProgBar_Jobs_Val = 0;
-                Dispatcher.Invoke(() =>
-                {
-                    TaskbarItemInfo.ProgressState = TaskbarItemProgressState.Paused;
-                    TaskbarItemInfo.ProgressValue = 0.1;
-                });
-
-                IsFalseAllPropsJobs();
-                PrepareSubpathsForJobOutputs();
-                SwitchToConsole();
-
-                isProcessing = true;
-                bool isTerminated = false;
-                double progBarUp = 0;
-
-                #region inline methods
-                async Task doProcess(string quality, AmqJob j, string crf)
-                {
-                    j.RenderingNow = quality; // highlights the job in the list
-                    await Task.Delay(200);
-                    try
-                    {
-                        var outF = j.BuildFinalOutName(quality, 0);
-                        var bs = GetOrFixUpOutDirForThisJob(j);
-                        var o1 = $"{bs}\\{outF}";
-
-
-                        if (config.conf.WindowProps.Use2PassEnc)
-                        {
-                            await Task.Run(() => LaunchProcessAndDisplayInfoInRTB("ffmpeg", render_gcP1(j.Timestamps.startTime_SS, j.Timestamps.endTime_TO, j.ShowTitleFullPath, (j.UsedAudioId_Warning1Based - 1).ToString(), crf, quality, o1)));
-                            await Task.Run(() => LaunchProcessAndDisplayInfoInRTB("ffmpeg", render_gcP2(j.Timestamps.startTime_SS, j.Timestamps.endTime_TO, j.ShowTitleFullPath, (j.UsedAudioId_Warning1Based - 1).ToString(), crf, quality, o1)));
-                        }
-                        else
-                        {
-                            await Task.Run(() => LaunchProcessAndDisplayInfoInRTB("ffmpeg", render_gcJust1(j.Timestamps.startTime_SS, j.Timestamps.endTime_TO, j.ShowTitleFullPath, (j.UsedAudioId_Warning1Based - 1).ToString(), crf, quality, o1)));
-                        }
-
-                        if (!isStillProcessing(j)) return;
-                        if (quality == "720")
-                        {
-                            j.Rendered720File = o1;
-                            j.Rendered720File_VOL0 = j.Rendered720File;
-                        }
-                        if (quality == "480")
-                        {
-                            j.Rendered480File = o1;
-                            j.Rendered480File_VOL0 = j.Rendered480File;
-                        }
-                        if (!File.Exists(o1) || new FileInfo(o1).Length == 0)
-                        {
-                            var er = File.Exists(o1) ? "file size is 0" : "file doesn't exist";
-                            throw new Exception($"Something went wrong. ({er}) ({o1})");
-                        }
-
-                        if (!isStillProcessing(j)) return;
-                        if (j.FromState == States.Process)
-                        {
-                            var fin = $"{bs}\\{outF.Substring(5)}"; // Remove the TMP-- from thhe file name
-                            await Task.Run(() => LaunchProcessAndDisplayInfoInRTB("ffmpeg", put_flac_on_vid(o1, j.AudioReplacementPath, fin)));
-                            if (quality == "720")
-                            {
-                                j.Rendered720File = fin;
-                                j.Rendered720File_VOL0 = j.Rendered720File;
-                            }
-                            if (quality == "480")
-                            {
-                                j.Rendered480File = fin;
-                                j.Rendered480File_VOL0 = j.Rendered480File;
-                            }
-                        }
-
-                        if (j.VolumeChangeValue != 0)
-                        {
-                            string actualFin = "";
-                            if (quality == "720")
-                            {
-                                j.Rendered720File_VOL0 = j.Rendered720File;
-                                actualFin = await make_new_changedvolume_media(j.VolumeChangeValue, j.Rendered720File);
-                                j.Rendered720File = actualFin;
-                            }
-                            if (quality == "480")
-                            {
-                                j.Rendered480File_VOL0 = j.Rendered480File;
-                                actualFin = await make_new_changedvolume_media(j.VolumeChangeValue, j.Rendered480File);
-                                j.Rendered480File = actualFin;
-                            }
-                            j.maxVolume_meanVolume = await get_volume_data_db_only_video(actualFin);
-                        }
-
-                        if (!isStillProcessing(j)) return;
-                        if (quality == "720")
-                        {
-                            j.FixUpBitrates(quality, await get_video_bitrate(j.Rendered720File));
-                            j.__Rendered720File = true;
-                            j.AboveChkbx7 = new AboveChbxRenderStatus().done;
-                        }
-                        if (quality == "480")
-                        {
-                            j.FixUpBitrates(quality, await get_video_bitrate(j.Rendered480File));
-                            j.__Rendered480File = true;
-                            j.AboveChkbx4 = new AboveChbxRenderStatus().done;
-                        }
-
-                    }
-                    catch (Exception ex)
-                    {
-                        if (quality == "720")
-                            j.AboveChkbx7 = new AboveChbxRenderStatus().failed;
-                        if (quality == "480")
-                            j.AboveChkbx4 = new AboveChbxRenderStatus().failed;
-                        Console.WriteLine(ex.Message);
-                        Console.WriteLine(ex.InnerException);
-                    }
-                    finally
-                    {
-                        j.RenderingNow = null;
-                        ProgBar_Jobs_Val += progBarUp;
-                        Dispatcher.Invoke(() =>
-                        {
-                            TaskbarItemInfo.ProgressValue = ProgBar_Jobs_Val / 100;
-                        });
-                    }
-                }
-
-                bool isStillProcessing(AmqJob j)
-                {
-                    if (isProcessing == false)
-                    {
-                        isTerminated = true;
-                        try
-                        {
-                            //j.DisableJob();
-                            process2?.Kill();
-                            process2?.Dispose();
-                            Dispatcher.Invoke(() =>
-                            {
-                                TaskbarItemInfo.ProgressState = TaskbarItemProgressState.Normal;
-                                TaskbarItemInfo.ProgressValue = 1;
-                            });
-                            return false;
-                        }
-                        catch
-                        {
-                            return false;
-                        }
-                    }
-                    else
-                    {
-                        return true;
-                    }
-                }
-                #endregion
-
-                await Task.Run(async () =>
-                {
-                    int cnt = 0;
-                    foreach (var j in JobsOBS)
-                    {
-                        if (j.JobFinished) continue;
-                        if (j.Render720_ChkB) cnt++;
-                        if (j.Render480_ChkB) cnt++;
-                        if (j.RenderMP3_ChkB) cnt++;
-                    }
-                    progBarUp = Math.Round(100.0 / cnt, 2);
-
-                    foreach (var j in JobsOBS)
-                    {
-                        if (j.JobFinished) continue;
-                        // TODO .... what about the volume logic /o\
-
-                        if (!isStillProcessing(j)) break;
-
-                        #region 720
-                        if (j.Render720_ChkB)
-                            await doProcess("720", j, j.Crf720);
-                        else
-                            j.AboveChkbx7 = new AboveChbxRenderStatus().skipping;
-                        // todo stuff?
-                        #endregion
-
-                        if (!isStillProcessing(j)) break;
-
-                        #region 480
-                        if (j.Render480_ChkB)
-                            await doProcess("480", j, j.Crf480);
-                        else
-                            j.AboveChkbx4 = new AboveChbxRenderStatus().skipping;
-                        #endregion
-
-                        if (!isStillProcessing(j)) break;
-
-                        #region mp3
-                        if (j.RenderMP3_ChkB)
-                        {
-                            j.RenderingNow = "mp3";
-                            try
-                            {
-                                // TODO IN the check before check if the audio time is actually the same as the input
-                                var outF = j.BuildFinalOutName("mp3", 0);
-                                var bs = GetOrFixUpOutDirForThisJob(j);
-                                var o1 = $"{bs}\\{outF}";
-
-                                if (j.FromState == States.Clips) // the job's mode, not the mode the window happens to be in
-                                {
-                                    await Task.Delay(200);
-                                    await Task.Run(() => LaunchProcessAndDisplayInfoInRTB("ffmpeg", make_audio_from_input_ss_to(j.Timestamps.startTime_SS, j.Timestamps.endTime_TO, j.ShowTitleFullPath, (j.UsedAudioId_Warning1Based - 1).ToString(), o1)));
-                                }
-                                if (j.FromState == States.Process)
-                                {
-                                    await Task.Run(() => LaunchProcessAndDisplayInfoInRTB("ffmpeg", make_audio_from_input(j.AudioReplacementPath, o1)));
-                                }
-
-                                if (!File.Exists(o1) || new FileInfo(o1).Length == 0)
-                                {
-                                    var er = File.Exists(o1) ? "file size is 0" : "file doesn't exist";
-                                    throw new Exception($"Something went wrong. ({er}) ({o1})");
-                                }
-
-                                j.RenderedMP3File_VOL0 = o1;
-                                if (j.VolumeChangeValue != 0)
-                                    o1 = await make_new_changedvolume_media(j.VolumeChangeValue, o1);
-                                j.RenderedMP3File = o1;
-                                j.AboveChkbx3 = new AboveChbxRenderStatus().done;
-                            }
-                            catch (Exception ex)
-                            {
-                                j.AboveChkbx3 = new AboveChbxRenderStatus().failed;
-                                Console.WriteLine(ex.Message);
-                                Console.WriteLine(ex.InnerException);
-                            }
-                            finally
-                            {
-                                j.RenderingNow = null;
-                                ProgBar_Jobs_Val += progBarUp;
-                                Dispatcher.Invoke(() =>
-                                {
-                                    TaskbarItemInfo.ProgressValue = ProgBar_Jobs_Val / 100;
-                                });
-                            }
-                        }
-                        else { j.AboveChkbx3 = new AboveChbxRenderStatus().skipping; }
-                        // todo stuff?
-                        #endregion
-
-                        j.JobFinished = true;
-                        Dispatcher.Invoke(() => UpdateJobsJsonFile());
-                    }
-                    ProgBar_Jobs_Val = 100;
-                    Dispatcher.Invoke(() =>
-                    {
-                        TaskbarItemInfo.ProgressState = TaskbarItemProgressState.Normal;
-                        TaskbarItemInfo.ProgressValue = 1;
-                    });
-
-                });
-
-                if (!isProcessing) isTerminated = true;
-                if (isTerminated)
-                    TaskbarItemInfo.ProgressState = TaskbarItemProgressState.Error;
-
-                MessageBox.Show(Application.Current.MainWindow, "Job process has finished.", isTerminated ? "Terminated" : "Done", MessageBoxButton.OK, MessageBoxImage.Information);
-
-                TaskbarItemInfo.ProgressState = TaskbarItemProgressState.None;
-                TaskbarItemInfo.ProgressValue = 0;
-
-                foreach (var j in JobsOBS)
-                    j.WeDone();
-
-                UpdateJobsJsonFile();
-
-                isProcessing = false;
-                SwitchToMpv();
+                await RenderAllJobs();
             }
         }
+
+        #region Rendering the jobs
+        // Everything here runs on the UI thread, only the ffmpegs (RunRenderFfmpeg) are waited for on threads of their own.
+        // isProcessing is true while jobs are rendering, setting it to false (KillRenders) stops them.
+
+        readonly ObservableCollection<RenderLane> renderLanes = new ObservableCollection<RenderLane>(); // the tabs above the console
+        RenderProgress renderProgress; // null when nothing is rendering
+        readonly Stopwatch renderClock = new Stopwatch();
+        double renderClockRead;
+        readonly List<string> renderFailed = new List<string>();
+        readonly SemaphoreSlim mp3Lock = new SemaphoreSlim(1, 1);
+
+        readonly List<Process> renderProcesses = new List<Process>(); // the ffmpegs that are rendering right now
+        readonly object renderLock = new object();
+
+        /// <summary>How many jobs render at the same time, set in the render settings</summary>
+        public static int JobsAtOnce => Math.Max(1, Math.Min(RenderEstimate.MaxAtOnce, config.conf.WindowProps.JobsAtOnce));
+
+        /// <summary>Renders all unfinished jobs of the list and tells when it's done</summary>
+        private async Task RenderAllJobs()
+        {
+            var todo = new Queue<AmqJob>(JobsOBS.Where(x => !x.JobFinished));
+            renderProgress = new RenderProgress(todo, config.conf.WindowProps.Use2PassEnc, config.conf.WindowProps.RenderSpeeds);
+            renderClock.Restart();
+            renderClockRead = 0;
+            renderFailed.Clear();
+            ProgBar_Jobs_Val = 0;
+            RENDER_INFO.Text = "";
+            TaskbarItemInfo.ProgressState = TaskbarItemProgressState.Paused;
+            TaskbarItemInfo.ProgressValue = 0;
+
+            IsFalseAllPropsJobs();
+            PrepareSubpathsForJobOutputs();
+            SwitchToConsole();
+            isProcessing = true;
+
+            var timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
+            timer.Tick += (s, e) =>
+            {
+                try { ShowRenderProgress(); } catch { } // it only shows something, that must never get in the way of the renders
+            };
+            timer.Start();
+
+            var running = new List<Task>();
+            bool first = true;
+            while (running.Count > 0 || (isProcessing && todo.Count > 0))
+            {
+                // JobsAtOnce is read every time, so it can be changed while the jobs are rendering
+                while (isProcessing && todo.Count > 0 && running.Count < JobsAtOnce)
+                    running.Add(RenderJob(todo.Dequeue(), FreeLane()));
+                if (first)
+                {
+                    first = false;
+                    // bring the ones that just started into view, the finished jobs above them can be a long list
+                    JobsLV.ScrollIntoView(renderLanes.Last().Job);
+                    JobsLV.UpdateLayout();
+                    JobsLV.ScrollIntoView(renderLanes[0].Job);
+                    RenderTabs.SelectedIndex = 0;
+                    try { ShowRenderProgress(); } catch { }
+                }
+                await Task.WhenAny(running.Concat(new[] { Task.Delay(500) }));
+                running.RemoveAll(x => x.IsCompleted);
+            }
+            timer.Stop();
+            if (window_closing) return;
+
+            bool stopped = !isProcessing;
+            if (!stopped)
+            {
+                ProgBar_Jobs_Val = 100;
+                RENDER_INFO.Text = "";
+            }
+            TaskbarItemInfo.ProgressState = stopped ? TaskbarItemProgressState.Error : TaskbarItemProgressState.Normal;
+            TaskbarItemInfo.ProgressValue = 1;
+
+            var msg = "Job process has finished.";
+            if (!stopped)
+                msg += $"\n\n{renderProgress.JobsTotal} job{(renderProgress.JobsTotal == 1 ? "" : "s")} in {RenderEstimate.Friendly(renderClock.Elapsed.TotalSeconds)}.";
+            if (renderFailed.Count > 0)
+                msg += $"\n\nSomething went wrong with (see the red 720/480/mp3 in the jobs list):\n{string.Join("\n", renderFailed)}";
+            MessageBox.Show(Application.Current.MainWindow, msg, stopped ? "Terminated" : "Done", MessageBoxButton.OK, renderFailed.Count > 0 ? MessageBoxImage.Warning : MessageBoxImage.Information);
+
+            TaskbarItemInfo.ProgressState = TaskbarItemProgressState.None;
+            TaskbarItemInfo.ProgressValue = 0;
+
+            foreach (var j in JobsOBS)
+                j.WeDone();
+            UpdateJobsJsonFile();
+            config.UpdateConfig(); // the learned render speeds
+
+            renderProgress = null;
+            isProcessing = false;
+            SwitchToMpv();
+        }
+
+        /// <summary>A tab nobody is rendering in, or a new one</summary>
+        private RenderLane FreeLane()
+        {
+            var lane = renderLanes.FirstOrDefault(x => !x.Busy);
+            if (lane == null)
+            {
+                lane = new RenderLane(renderLanes.Count);
+                renderLanes.Add(lane);
+                RenderOutputs.Children.Add(lane.Output);
+            }
+            return lane;
+        }
+
+        private async Task RenderJob(AmqJob j, RenderLane lane)
+        {
+            TickRenderClock();
+            renderProgress.JobStarted(j);
+            lane.Start(j);
+            j.RenderingBrush = lane.Color;
+
+            bool ok = true;
+            try
+            {
+                if (j.Render720_ChkB) ok &= await RenderVideo("720", j, lane);
+                else j.AboveChkbx7 = new AboveChbxRenderStatus().skipping;
+
+                if (isProcessing)
+                {
+                    if (j.Render480_ChkB) ok &= await RenderVideo("480", j, lane);
+                    else j.AboveChkbx4 = new AboveChbxRenderStatus().skipping;
+                }
+                if (isProcessing)
+                {
+                    if (j.RenderMP3_ChkB) ok &= await RenderMp3(j, lane);
+                    else j.AboveChkbx3 = new AboveChbxRenderStatus().skipping;
+                }
+                if (isProcessing) // otherwise it was stopped somewhere in the middle, so it's not finished
+                {
+                    j.JobFinished = true;
+                    UpdateJobsJsonFile();
+                }
+            }
+            catch (Exception ex) // whatever it was, the other jobs go on
+            {
+                ok = false;
+                lane.Write(ex.Message);
+            }
+
+            TickRenderClock();
+            if (isProcessing)
+            {
+                renderProgress.JobEnded(j);
+                lane.Percent = 100;
+                if (!ok) renderFailed.Add(j.OutFileName);
+            }
+            lane.Finish(!isProcessing ? "stopped" : ok ? "done" : "failed");
+        }
+
+        /// <param name="quality">720/480</param>
+        /// <returns>false if it failed</returns>
+        private async Task<bool> RenderVideo(string quality, AmqJob j, RenderLane lane)
+        {
+            var crf = quality == "720" ? j.Crf720 : j.Crf480;
+            bool twoPass = config.conf.WindowProps.Use2PassEnc;
+            bool ok = false;
+            StartPart(j, quality, lane);
+            try
+            {
+                await Task.Delay(200);
+                var outF = j.BuildFinalOutName(quality, 0);
+                var bs = GetOrFixUpOutDirForThisJob(j);
+                var o1 = $"{bs}\\{outF}";
+                string ss = j.Timestamps.startTime_SS, to = j.Timestamps.endTime_TO, aid = (j.UsedAudioId_Warning1Based - 1).ToString();
+
+                lane.VideoSecondsUnsure = true;
+                if (twoPass)
+                {
+                    var log = PassLogFor(lane);
+                    lane.Pass = 1;
+                    await RunRenderFfmpeg(lane, render_gcP1(ss, to, j.ShowTitleFullPath, aid, crf, quality, o1, log));
+                    lane.Pass = 2;
+                    await RunRenderFfmpeg(lane, render_gcP2(ss, to, j.ShowTitleFullPath, aid, crf, quality, o1, log));
+                    DeletePassLog(log);
+                }
+                else
+                {
+                    await RunRenderFfmpeg(lane, render_gcJust1(ss, to, j.ShowTitleFullPath, aid, crf, quality, o1));
+                }
+
+                if (!isProcessing) return true;
+                if (quality == "720")
+                {
+                    j.Rendered720File = o1;
+                    j.Rendered720File_VOL0 = j.Rendered720File;
+                }
+                if (quality == "480")
+                {
+                    j.Rendered480File = o1;
+                    j.Rendered480File_VOL0 = j.Rendered480File;
+                }
+                if (!File.Exists(o1) || new FileInfo(o1).Length == 0)
+                {
+                    var er = File.Exists(o1) ? "file size is 0" : "file doesn't exist";
+                    throw new Exception($"Something went wrong. ({er}) ({o1})");
+                }
+
+                if (j.FromState == States.Process)
+                {
+                    var fin = $"{bs}\\{outF.Substring(5)}"; // Remove the TMP-- from thhe file name
+                    await RunRenderFfmpeg(lane, put_flac_on_vid(o1, j.AudioReplacementPath, fin));
+                    if (quality == "720")
+                    {
+                        j.Rendered720File = fin;
+                        j.Rendered720File_VOL0 = j.Rendered720File;
+                    }
+                    if (quality == "480")
+                    {
+                        j.Rendered480File = fin;
+                        j.Rendered480File_VOL0 = j.Rendered480File;
+                    }
+                }
+
+                if (!isProcessing) return true;
+                if (j.VolumeChangeValue != 0)
+                {
+                    string actualFin = "";
+                    if (quality == "720")
+                    {
+                        j.Rendered720File_VOL0 = j.Rendered720File;
+                        actualFin = await make_new_changedvolume_media(j.VolumeChangeValue, j.Rendered720File);
+                        j.Rendered720File = actualFin;
+                    }
+                    if (quality == "480")
+                    {
+                        j.Rendered480File_VOL0 = j.Rendered480File;
+                        actualFin = await make_new_changedvolume_media(j.VolumeChangeValue, j.Rendered480File);
+                        j.Rendered480File = actualFin;
+                    }
+                    j.maxVolume_meanVolume = await get_volume_data_db_only_video(actualFin);
+                }
+
+                if (!isProcessing) return true;
+                if (quality == "720")
+                {
+                    j.FixUpBitrates(quality, await get_video_bitrate(j.Rendered720File));
+                    j.__Rendered720File = true;
+                    j.AboveChkbx7 = new AboveChbxRenderStatus().done;
+                }
+                if (quality == "480")
+                {
+                    j.FixUpBitrates(quality, await get_video_bitrate(j.Rendered480File));
+                    j.__Rendered480File = true;
+                    j.AboveChkbx4 = new AboveChbxRenderStatus().done;
+                }
+                ok = true;
+            }
+            catch (Exception ex)
+            {
+                if (quality == "720")
+                    j.AboveChkbx7 = new AboveChbxRenderStatus().failed;
+                if (quality == "480")
+                    j.AboveChkbx4 = new AboveChbxRenderStatus().failed;
+                lane.Write(ex.Message);
+            }
+            finally
+            {
+                EndPart(j, quality, lane, ok ? RenderEstimate.SpeedKey(quality, twoPass) : null);
+            }
+            return ok;
+        }
+
+        /// <returns>false if it failed</returns>
+        private async Task<bool> RenderMp3(AmqJob j, RenderLane lane)
+        {
+            // One mp3 at a time: jobs with the same out name (but other crfs) have the same mp3 file. It only takes a moment anyway
+            await mp3Lock.WaitAsync();
+            bool ok = false;
+            try
+            {
+                StartPart(j, "mp3", lane);
+                if (!isProcessing) return true;
+                // TODO IN the check before check if the audio time is actually the same as the input
+                var outF = j.BuildFinalOutName("mp3", 0);
+                var bs = GetOrFixUpOutDirForThisJob(j);
+                var o1 = $"{bs}\\{outF}";
+
+                if (j.FromState == States.Clips) // the job's mode, not the mode the window happens to be in
+                {
+                    await Task.Delay(200);
+                    await RunRenderFfmpeg(lane, make_audio_from_input_ss_to(j.Timestamps.startTime_SS, j.Timestamps.endTime_TO, j.ShowTitleFullPath, (j.UsedAudioId_Warning1Based - 1).ToString(), o1));
+                }
+                if (j.FromState == States.Process)
+                {
+                    await RunRenderFfmpeg(lane, make_audio_from_input(j.AudioReplacementPath, o1));
+                }
+
+                if (!isProcessing) return true; // cut off in the middle
+                if (!File.Exists(o1) || new FileInfo(o1).Length == 0)
+                {
+                    var er = File.Exists(o1) ? "file size is 0" : "file doesn't exist";
+                    throw new Exception($"Something went wrong. ({er}) ({o1})");
+                }
+
+                j.RenderedMP3File_VOL0 = o1;
+                if (j.VolumeChangeValue != 0)
+                    o1 = await make_new_changedvolume_media(j.VolumeChangeValue, o1);
+                j.RenderedMP3File = o1;
+                j.AboveChkbx3 = new AboveChbxRenderStatus().done;
+                ok = true;
+            }
+            catch (Exception ex)
+            {
+                j.AboveChkbx3 = new AboveChbxRenderStatus().failed;
+                lane.Write(ex.Message);
+            }
+            finally
+            {
+                mp3Lock.Release();
+                EndPart(j, "mp3", lane, null);
+            }
+            return ok;
+        }
+
+        private void StartPart(AmqJob j, string quality, RenderLane lane)
+        {
+            TickRenderClock();
+            renderProgress.PartStarted(j, quality);
+            lane.Pass = 0;
+            lane.VideoSeconds = RenderEstimate.VideoSeconds(j);
+            lane.VideoSecondsUnsure = false;
+            j.RenderingNow = quality; // highlights the job in the list
+        }
+
+        /// <param name="speedKey">what to remember the speed as, null = don't</param>
+        private void EndPart(AmqJob j, string quality, RenderLane lane, string speedKey)
+        {
+            j.RenderingNow = null;
+            lane.Pass = 0;
+            lane.BitrateTooHigh = false;
+            TickRenderClock();
+            double speed = renderProgress.PartEnded(j, quality, lane.VideoSeconds);
+            if (speedKey == null || lane.VideoSeconds < 15) return; // short tests are mostly ffmpeg starting up
+            var conf = config.conf.WindowProps;
+            if (conf.RenderSpeeds == null) conf.RenderSpeeds = new Dictionary<string, double>();
+            double before;
+            conf.RenderSpeeds[speedKey] = Math.Round(conf.RenderSpeeds.TryGetValue(speedKey, out before) ? (before + speed) / 2 : speed, 2);
+        }
+
+        private void TickRenderClock()
+        {
+            double now = renderClock.Elapsed.TotalSeconds;
+            renderProgress.Tick(Math.Min(5, now - renderClockRead)); // (not the whole night if the PC was asleep)
+            renderClockRead = now;
+        }
+
+        /// <summary>Every second while rendering</summary>
+        private void ShowRenderProgress()
+        {
+            if (renderProgress == null) return;
+            TickRenderClock();
+            foreach (var lane in renderLanes.Where(x => x.Busy))
+            {
+                lane.Percent = renderProgress.PercentOf(lane.Job);
+                var part = lane.Job.RenderingNow ?? "";
+                if (lane.Pass > 0) part += $" pass {lane.Pass}/2";
+                lane.Status = $"{lane.Percent:0}%  ·  {part}  ·  {TimeLeftText(renderProgress.TimeLeftOf(lane.Job))}";
+            }
+            ProgBar_Jobs_Val = renderProgress.Percent;
+            RENDER_INFO.Text = $"{TimeLeftText(renderProgress.TimeLeft(JobsAtOnce))}  ·  {renderProgress.JobsDone}/{renderProgress.JobsTotal} done";
+            TaskbarItemInfo.ProgressValue = ProgBar_Jobs_Val / 100;
+        }
+
+        private static string TimeLeftText(double seconds) => $"{(seconds < 50 ? "" : "~")}{RenderEstimate.Friendly(seconds)} left";
+
+        /// <summary>Runs one ffmpeg with its output in the lane's tab. Doesn't start it if the jobs were stopped in the meantime.</summary>
+        private Task RunRenderFfmpeg(RenderLane lane, string args)
+        {
+            bool several = JobsAtOnce > 1;
+            // A thread of its own: with many at once, blocked pool threads would hold up everything else that uses them
+            return Task.Factory.StartNew(() =>
+            {
+                using (var process = new Process())
+                {
+                    process.StartInfo.FileName = config.conf.Execs.First(x => x.Name == "ffmpeg").Path;
+                    process.StartInfo.Arguments = args;
+                    process.StartInfo.UseShellExecute = false;
+                    process.StartInfo.CreateNoWindow = true;
+                    process.StartInfo.RedirectStandardOutput = true;
+                    process.StartInfo.RedirectStandardError = true;
+                    void show(string line)
+                    {
+                        if (line != null && !window_closing) Dispatcher.BeginInvoke(new Action(() => OnRenderOutput(lane, line)));
+                    }
+                    process.OutputDataReceived += (s, e) => show(e.Data);
+                    process.ErrorDataReceived += (s, e) => show(e.Data); // for some reason ffmpeg likes to output to error? :thinking:
+
+                    lock (renderLock)
+                    {
+                        if (!isProcessing) return;
+                        process.Start();
+                        renderProcesses.Add(process);
+                    }
+                    try
+                    {
+                        // several at once can use the whole CPU, this keeps the rest of the PC usable
+                        if (several) process.PriorityClass = ProcessPriorityClass.BelowNormal;
+                    }
+                    catch { } // done already
+                    process.BeginOutputReadLine();
+                    process.BeginErrorReadLine();
+                    process.WaitForExit(); // (also waits until all output has gone through show)
+                    lock (renderLock) renderProcesses.Remove(process);
+                    show($"process exited with code {process.ExitCode}\n");
+                }
+            }, CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
+        }
+
+        /// <summary>Stops all renders. RenderAllJobs() then finishes by itself</summary>
+        private void KillRenders()
+        {
+            lock (renderLock)
+            {
+                isProcessing = false; // no job starts another ffmpeg after this
+                foreach (var p in renderProcesses)
+                    try { p.Kill(); } catch { } // just exited by itself
+            }
+        }
+
+        /// <summary>One line from the ffmpeg of this lane</summary>
+        private void OnRenderOutput(RenderLane lane, string line)
+        {
+            lane.Write(line);
+            if (renderProgress == null || !lane.Busy || lane.Job.RenderingNow == null) return;
+
+            if (lane.VideoSecondsUnsure && line.Contains("Duration:"))
+            {
+                // the end of the job can be after the end of the file ("use the entire audio length" jobs)
+                lane.VideoSecondsUnsure = false;
+                double fileEnd = RenderEstimate.ToSeconds(Regex.Match(line, @"Duration:\s*([\d:.]+)").Groups[1].Value);
+                double start = RenderEstimate.ToSeconds(lane.Job.Timestamps.startTime_SS), end = RenderEstimate.ToSeconds(lane.Job.Timestamps.endTime_TO);
+                if (fileEnd > start && fileEnd < end) lane.VideoSeconds = fileEnd - start;
+            }
+
+            if (!RenderLane.IsProgressLine(line) || lane.VideoSeconds <= 0) return;
+            var time = Regex.Match(line, @"time=(\d[\d:.]+)");
+            if (time.Success)
+                renderProgress.Report(lane.Job, lane.Job.RenderingNow, RenderEstimate.ToSeconds(time.Groups[1].Value) / lane.VideoSeconds, lane.Pass);
+
+            // the taskbar icon is red while something goes over 6000 kb/s
+            var bitrate = Regex.Match(line, @"bitrate=\s*(\d+)");
+            lane.BitrateTooHigh = bitrate.Success && int.TryParse(bitrate.Groups[1].Value, out int kbs) && kbs > 6000;
+            TaskbarItemInfo.ProgressState = renderLanes.Any(x => x.BitrateTooHigh) ? TaskbarItemProgressState.Error : TaskbarItemProgressState.Paused;
+        }
+
+        // Where a 2 pass render keeps the results of pass 1 (ffmpeg makes <this>-0.log out of it)
+        private static string PassLogFor(RenderLane lane)
+        {
+            var dir = config.conf.Folders.TmpPath;
+            if (!Directory.Exists(dir)) dir = System.IO.Path.GetTempPath();
+            return System.IO.Path.Combine(dir, $"amqtool_2pass_{lane.Number}");
+        }
+
+        private static void DeletePassLog(string log)
+        {
+            try
+            {
+                foreach (var f in Directory.GetFiles(System.IO.Path.GetDirectoryName(log), $"{System.IO.Path.GetFileName(log)}-*"))
+                    File.Delete(f);
+            }
+            catch { } // the tmp folder gets emptied when closing anyway
+        }
+
+        private void RenderTabs_SelectionChanged(object sender, SelectionChangedEventArgs e)
+        {
+            var selected = RenderTabs.SelectedItem as RenderLane;
+            foreach (var lane in renderLanes)
+                lane.Output.Visibility = lane == selected ? Visibility.Visible : Visibility.Collapsed;
+            if (selected?.Job != null) JobsLV.ScrollIntoView(selected.Job);
+        }
+
+        private void RenderSettings_Click(object sender, RoutedEventArgs e) => OpenRenderSettings();
+
+        private void OpenRenderSettings()
+        {
+            new RenderSettings(JobsOBS.Where(x => !x.JobFinished), renderProgress) { Owner = this }.ShowDialog();
+            config.UpdateConfig();
+            UpdateStartButton();
+        }
+
+        private void UpdateStartButton()
+        {
+            CLIPS_START_JOBS.Content = config.conf.WindowProps.Use2PassEnc ? "Start jobs\n(2 pass)" : "Start jobs";
+            RENDER_SETTINGS.Content = JobsAtOnce.ToString();
+        }
+        #endregion
 
         private string GetOrFixUpOutDirForThisJob(AmqJob j)
         {
@@ -2195,98 +2417,6 @@ namespace AmqTool
         #region Process stuff
 
         /// <summary>
-        /// Don't forget SwitchToConsole() call before calling this!
-        /// </summary>
-        /// <param name="exec_name"></param>
-        /// <param name="args"></param>
-        void LaunchProcessAndDisplayInfoInRTB(string exec_name, string args)
-        {
-            process2 = new Process();
-            process2.EnableRaisingEvents = true;
-            process2.OutputDataReceived += new DataReceivedEventHandler(process_OutputDataReceived);
-            process2.ErrorDataReceived += new DataReceivedEventHandler(process_ErrorDataReceived);
-            process2.Exited += new System.EventHandler(process_Exited);
-
-            process2.StartInfo.FileName = config.conf.Execs.First(x => x.Name == exec_name).Path;
-            process2.StartInfo.Arguments = args;
-            process2.StartInfo.UseShellExecute = false;
-            process2.StartInfo.CreateNoWindow = true;
-            process2.StartInfo.RedirectStandardOutput = true;
-            process2.StartInfo.RedirectStandardError = true;
-
-            process2.Start();
-            process2.BeginOutputReadLine();
-            process2.BeginErrorReadLine(); // for some reason ffmpeg likes to output to error? :thinking:
-
-            //below line is optional if we want a blocking call
-            process2.WaitForExit();
-            process2 = null;
-        }
-
-        void process_Exited(object sender, EventArgs e)
-        {
-            if (window_closing) return;
-            doOutput($"process exited with code {(sender as Process)?.ExitCode}\n");
-        }
-
-        void process_ErrorDataReceived(object sender, DataReceivedEventArgs e)
-        {
-            //Console.WriteLine(e.Data + "\n");
-            //Console.WriteLine("BBB");
-            if (e.Data == null) return;
-            doOutput(e.Data, 2);
-        }
-
-        void process_OutputDataReceived(object sender, DataReceivedEventArgs e)
-        {
-            //Console.WriteLine(e.Data + "\n");
-            //Console.WriteLine("AAA");        
-            if (e.Data == null) return;
-
-
-            doOutput(e.Data, 2);
-        }
-
-        public void doOutput(string txt, int undoTimes = 0)
-        {
-            Dispatcher.Invoke(() =>
-            {
-                if (txt.StartsWith("frame=") || txt.StartsWith("size="))
-                {
-                    for (int i = 0; i < undoTimes; i++)
-                    {
-                        outputBox.Undo();
-                    }
-                }
-
-                if (isProcessing && txt.Contains("bitrate"))
-                {
-                    int bitrate = int.TryParse(Regex.Match(txt, @"bitrate.*?(\d+).*?\w").Groups[1].Value, out int result) ? result : 0;
-                    int bitrate_limit = 6000;
-                    if (bitrate > bitrate_limit)
-                    {
-                        Dispatcher.Invoke(() =>
-                        {
-                            TaskbarItemInfo.ProgressState = TaskbarItemProgressState.Error;
-                        });
-                    }
-                    if (bitrate <= bitrate_limit)
-                    {
-                        Dispatcher.Invoke(() =>
-                        {
-                            TaskbarItemInfo.ProgressState = TaskbarItemProgressState.Paused;
-                        });
-                    }
-                }
-
-
-                outputBox.AppendText(txt);
-                outputBox.AppendText("\u2028");
-                outputBox.ScrollToEnd();
-            });
-        }
-
-        /// <summary>
         /// Use Task.Run for async mode
         /// </summary>
         public static string RunCommandAndGetOutput(string exec_name, string args)
@@ -2366,6 +2496,9 @@ namespace AmqTool
             //Grids
             MPV_Clips.Visibility = Visibility.Collapsed;
             _CONSOLE_GRID.Visibility = Visibility.Visible;
+            RenderTabs.Visibility = Visibility.Visible;
+            RenderOutputs.Visibility = Visibility.Visible;
+            outputBox.Visibility = Visibility.Collapsed;
             isOnConsole = true;
 
             //Bottom left options
@@ -2391,6 +2524,11 @@ namespace AmqTool
             //Grids
             MPV_Clips.Visibility = Visibility.Visible;
             _CONSOLE_GRID.Visibility = Visibility.Collapsed;
+            RenderTabs.Visibility = Visibility.Collapsed;
+            RenderOutputs.Visibility = Visibility.Collapsed;
+            outputBox.Visibility = Visibility.Visible;
+            renderLanes.Clear();
+            RenderOutputs.Children.Clear();
             isOnConsole = false;
 
             //Hide this one
@@ -2627,8 +2765,15 @@ namespace AmqTool
         public static string temp_mp4_ss_t(string ss, string t, string _in, string aid, string _out) => config.conf.Extensions[1].Usage[1].Call.Replace("[:ss]", ss).Replace("[:t]", t).Replace("[:in]", _in).Replace("[:aid]", aid).Replace("[:out]", _out);
         public static string temp_mp4_ss(string ss, string _in, string aid, string _out) => config.conf.Extensions[1].Usage[1].Call.Replace("[:ss]", ss).Replace("[:in]", _in).Replace("[:aid]", aid).Replace("[:out]", _out);
         public static string render_gcJust1(string ss, string to, string _in, string aid, string crf, string width, string _out) => config.conf.Extensions[2].Usage[0].Call.Replace("[:ss]", ss).Replace("[:to]", to).Replace("[:in]", _in).Replace("[:aid]", aid).Replace("[:crf]", crf).Replace("[:width]", width).Replace("[:out]", _out);
-        public static string render_gcP1(string ss, string to, string _in, string aid, string crf, string width, string _out) => config.conf.Extensions[2].Usage[1].Call.Replace("[:ss]", ss).Replace("[:to]", to).Replace("[:in]", _in).Replace("[:aid]", aid).Replace("[:crf]", crf).Replace("[:width]", width).Replace("[:out]", _out);
-        public static string render_gcP2(string ss, string to, string _in, string aid, string crf, string width, string _out) => config.conf.Extensions[2].Usage[2].Call.Replace("[:ss]", ss).Replace("[:to]", to).Replace("[:in]", _in).Replace("[:aid]", aid).Replace("[:crf]", crf).Replace("[:width]", width).Replace("[:out]", _out);
+        public static string render_gcP1(string ss, string to, string _in, string aid, string crf, string width, string _out, string passLog) => WithPassLog(config.conf.Extensions[2].Usage[1].Call, passLog).Replace("[:ss]", ss).Replace("[:to]", to).Replace("[:in]", _in).Replace("[:aid]", aid).Replace("[:crf]", crf).Replace("[:width]", width).Replace("[:out]", _out);
+        public static string render_gcP2(string ss, string to, string _in, string aid, string crf, string width, string _out, string passLog) => WithPassLog(config.conf.Extensions[2].Usage[2].Call, passLog).Replace("[:ss]", ss).Replace("[:to]", to).Replace("[:in]", _in).Replace("[:aid]", aid).Replace("[:crf]", crf).Replace("[:width]", width).Replace("[:out]", _out);
+        // ffmpeg keeps the results of pass 1 in "ffmpeg2pass-0.log" unless it's told otherwise, so two renders at once would mix theirs up.
+        // Added here and not in the commands themselves, because those are in everyone's own config.json
+        static string WithPassLog(string call, string passLog)
+        {
+            call = Regex.Replace(call, @"-passlogfile(:\S+)?\s+(""[^""]*""|\S+)\s*", "");
+            return Regex.Replace(call, @"-pass(:\S+)?\s+[123](?=\s)", m => $"{m.Value} -passlogfile{m.Groups[1].Value} \"{passLog}\"");
+        }
         //public static string render_time_length(string ss, string t, string _in, string crf, string width, string _out) => config.conf.Extensions[2].Usage[3].Call.Replace("[:ss]", ss).Replace("[:t]", t).Replace("[:in]", _in).Replace("[:crf]", crf).Replace("[:width]", width).Replace("[:out]", _out);
         public static string put_flac_on_vid(string vid_path, string flac_path, string _out) => config.conf.Extensions[2].Usage[3].Call.Replace("[:i_Vid]", vid_path).Replace("[:i_Flac]", flac_path).Replace("[:out]", _out);
         public static string make_audio_from_input(string _in, string _out) => config.conf.Extensions[3].Usage[0].Call.Replace("[:in]", _in).Replace("[:out]", _out);

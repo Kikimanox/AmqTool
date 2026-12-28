@@ -1990,6 +1990,99 @@
             <Setter Property="BorderBrush" Value="#7845B7FD"/>
         </Style>
 
+        <!--Thin and without the default glow animation-->
+        <Style x:Key="FlatProgress" TargetType="ProgressBar">
+            <Setter Property="Height" Value="4"/>
+            <Setter Property="Minimum" Value="0"/>
+            <Setter Property="Maximum" Value="100"/>
+            <Setter Property="Background" Value="#40808080"/>
+            <Setter Property="Foreground" Value="#FF45B7FD"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="ProgressBar">
+                        <Grid>
+                            <Border x:Name="PART_Track" Background="{TemplateBinding Background}" CornerRadius="2"/>
+                            <Border x:Name="PART_Indicator" Background="{TemplateBinding Foreground}" CornerRadius="2" HorizontalAlignment="Left"/>
+                        </Grid>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!--Rendering-->
+        <Style x:Key="ConsoleBox" TargetType="RichTextBox">
+            <Setter Property="Background" Value="#002b36"/>
+            <Setter Property="Foreground" Value="#eee8d5"/>
+            <Setter Property="FontFamily" Value="Consolas"/>
+            <Setter Property="FontSize" Value="14"/>
+            <Setter Property="ScrollViewer.CanContentScroll" Value="False"/>
+            <Setter Property="VerticalScrollBarVisibility" Value="Auto"/>
+            <Setter Property="HorizontalScrollBarVisibility" Value="Auto"/>
+            <Setter Property="IsReadOnly" Value="True"/>
+        </Style>
+
+        <!--A tab above the console, its DataContext is a RenderLane-->
+        <Style x:Key="RenderTab" TargetType="ListBoxItem">
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+            <Setter Property="ToolTip" Value="{Binding Hint}"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="ListBoxItem">
+                        <Border x:Name="Bd" Background="#272727" BorderBrush="{Binding Color}" BorderThickness="0 3 0 0" Margin="0 0 2 0" Padding="9 4 9 6">
+                            <StackPanel>
+                                <TextBlock Text="{Binding Title}" TextTrimming="CharacterEllipsis" FontFamily="Segoe UI" FontSize="12" FontWeight="SemiBold" Foreground="#f2f2f2"/>
+                                <TextBlock Text="{Binding Status}" TextTrimming="CharacterEllipsis" FontFamily="Segoe UI" FontSize="11" Foreground="#b8c2c5" Margin="0 1 0 5"/>
+                                <ProgressBar Style="{StaticResource FlatProgress}" Value="{Binding Percent, Mode=OneWay}" Foreground="{Binding Color}"/>
+                            </StackPanel>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="#333333"/>
+                            </Trigger>
+                            <Trigger Property="IsSelected" Value="True">
+                                <Setter TargetName="Bd" Property="Background" Value="#002b36"/>
+                            </Trigger>
+                            <DataTrigger Binding="{Binding Busy}" Value="False">
+                                <Setter TargetName="Bd" Property="Opacity" Value="0.5"/>
+                            </DataTrigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!--The square next to Start jobs, Content is the number of jobs at once-->
+        <Style x:Key="RenderSettingsBtn" TargetType="Button">
+            <Setter Property="UseLayoutRounding" Value="True"/>
+            <Setter Property="Height" Value="50"/>
+            <Setter Property="Width" Value="46"/>
+            <Setter Property="Opacity" Value="0.8"/>
+            <Setter Property="Background" Value="#a6d7ff"/>
+            <Setter Property="VerticalAlignment" Value="Center"/>
+            <Setter Property="Foreground" Value="{DynamicResource PrimaryText}"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="{x:Type Button}">
+                        <Border Background="{TemplateBinding Background}"
+                                CornerRadius="3" BorderBrush="{DynamicResource BtnPrimaryBorder}" BorderThickness="1">
+                            <StackPanel VerticalAlignment="Center">
+                                <TextBlock Text="{Binding Content, RelativeSource={RelativeSource TemplatedParent}}" FontSize="18" FontWeight="SemiBold" LineHeight="20" LineStackingStrategy="BlockLineHeight" HorizontalAlignment="Center"/>
+                                <TextBlock Text="at once" FontSize="10" HorizontalAlignment="Center"/>
+                            </StackPanel>
+                        </Border>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+            <Style.Triggers>
+                <Trigger Property="IsMouseOver" Value="True">
+                    <Setter Property="Cursor" Value="Hand"/>
+                    <Setter Property="Background" Value="#6dbcfc"/>
+                    <Setter Property="Opacity" Value="1"/>
+                </Trigger>
+            </Style.Triggers>
+        </Style>
+
     </Application.Resources>
 
 
